@@ -46,7 +46,7 @@ function isBokCurrencyLiquidityRelease(row) {
 }
 
 /**
- * FRED·ISM·한국은행 외부 거시 일정 읽기 전용 상세
+ * FRED·ISM·FOMC·한국은행 외부 거시 일정 읽기 전용 상세
  */
 function ExternalFredEventDialog({ open, onClose, event }) {
   const row = event?._fredRow;
@@ -189,6 +189,17 @@ function ExternalFredEventDialog({ open, onClose, event }) {
                 : (isReleased ? '발표 후 공식 자료 확인 가능' : '발표 전/대기')}
             </Typography>
           </Box>
+          {row.meeting_dates && (
+            <Box>
+              <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>회의 일정</Typography>
+              <Typography variant="body2">{row.meeting_dates}</Typography>
+              {row.meeting_note && (
+                <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.25 }}>
+                  {row.meeting_note}
+                </Typography>
+              )}
+            </Box>
+          )}
           {row.observation_date && (
             <Box>
               <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>관측치 기준일</Typography>
