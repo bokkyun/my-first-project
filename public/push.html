@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <link rel="icon" type="image/png" href="./favicon.png" />
+    <link rel="manifest" href="./manifest.json" />
+    <meta name="theme-color" content="#1a73e8" />
+    <title>머니캘 · 모의매매 알림 설정</title>
+    <style>
+      :root { color-scheme: light; }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 20px 16px 48px;
+        font-family: -apple-system, BlinkMacSystemFont, 'Malgun Gothic', 'Apple SD Gothic Neo', Roboto, sans-serif;
+        background: #f5f7fb;
+        color: #1f2430;
+        line-height: 1.6;
+        -webkit-text-size-adjust: 100%;
+      }
+      .wrap { max-width: 520px; margin: 0 auto; }
+      h1 { font-size: 20px; margin: 0 0 4px; }
+      .sub { color: #5f6b7a; font-size: 14px; margin: 0 0 18px; }
+      .card {
+        background: #fff;
+        border-radius: 16px;
+        padding: 18px;
+        box-shadow: 0 2px 10px rgba(20, 40, 80, 0.08);
+        margin-bottom: 14px;
+      }
+      .status { font-size: 14px; color: #33415c; }
+      .status b { color: #1a73e8; }
+      .status.warn b { color: #d9480f; }
+      button {
+        width: 100%;
+        border: 0;
+        border-radius: 12px;
+        padding: 15px 16px;
+        font-size: 16px;
+        font-weight: 700;
+        cursor: pointer;
+        margin-top: 12px;
+        background: #1a73e8;
+        color: #fff;
+      }
+      button.secondary { background: #e8eef8; color: #1a4d8f; }
+      button.ghost { background: #fff; color: #5f6b7a; border: 1px solid #d5dbe6; }
+      button:disabled { opacity: 0.5; cursor: default; }
+      .msg { margin-top: 12px; font-size: 14px; white-space: pre-wrap; }
+      .msg.ok { color: #1b7f3b; }
+      .msg.err { color: #c92a2a; }
+      .hint { font-size: 13px; color: #6b7787; margin-top: 10px; }
+      ol { padding-left: 18px; font-size: 14px; color: #33415c; margin: 8px 0 0; }
+      li { margin-bottom: 6px; }
+      textarea {
+        width: 100%;
+        height: 110px;
+        font-size: 12px;
+        font-family: ui-monospace, Menlo, Consolas, monospace;
+        border: 1px solid #d5dbe6;
+        border-radius: 10px;
+        padding: 10px;
+        margin-top: 10px;
+        resize: vertical;
+      }
+      .footer { text-align: center; font-size: 12px; color: #8a95a4; margin-top: 22px; }
+      a { color: #1a73e8; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <h1>🔔 모의매매 알림 설정</h1>
+      <p class="sub">매일 오전 10시 스캔 후, 모의매매 신규 매수·청산 종목을 폰 알림으로 받습니다.</p>
+
+      <div class="card">
+        <div class="status" id="status">상태 확인 중…</div>
+        <button id="enableBtn" disabled>알림 켜기</button>
+        <button id="disableBtn" class="secondary" disabled>알림 끄기</button>
+        <button id="testBtn" class="ghost" disabled>테스트 알림 보기</button>
+        <div class="msg" id="msg"></div>
+        <div class="hint" id="hint"></div>
+      </div>
+
+      <div class="card" id="manualCard" style="display: none">
+        <div class="status">로그인 정보를 찾지 못했습니다.</div>
+        <p class="hint" style="margin-top: 8px">
+          아래 <b>구독 정보</b>를 복사해 채팅으로 보내 주세요. 픽클이 대신 등록해 드립니다.
+        </p>
+        <textarea id="manualOut" readonly></textarea>
+        <button id="copyBtn" class="secondary">구독 정보 복사</button>
+      </div>
+
+      <div class="card">
+        <div class="status"><b>안드로이드 크롬 기준 안내</b></div>
+        <ol>
+          <li>위의 <b>알림 켜기</b>를 누르고, 뜨는 창에서 <b>허용</b>을 선택하세요.</li>
+          <li>크롬 오른쪽 위 ⋮ → <b>홈 화면에 추가</b>를 해 두면 알림이 더 안정적으로 옵니다.</li>
+          <li>휴대폰 설정에서 <b>크롬 알림</b>이 켜져 있어야 합니다(설정 → 알림 → Chrome).</li>
+        </ol>
+      </div>
+
+      <div class="footer">머니캘 · moneycalai.com</div>
+    </div>
+
+    <script type="module">
+      const SUPABASE_URL = 'https://qrucuqdehrdqgsunfwfd.supabase.co';
+      const SUPABASE_ANON_KEY = 'sb_publishable_cCW3GtS5B2ULkTyPjP4niQ_uuRkMyY6';
+      // VAPID 공개키(브라우저에 노출되는 값입니다)
+      const VAPID_PUBLIC_KEY =
+        'BEPxmMxo8-teeJ1syAPcb5qOWhBTZB4vP_vB4rp6RbPqmxQ0emoTbanxvIByKqV5LyswNOxsr2rKYUo3aA8T2J4';
+
+      const statusEl = document.getElementById('status');
+      const msgEl = document.getElementById('msg');
+      const hintEl = document.getElementById('hint');
+      const enableBtn = document.getElementById('enableBtn');
+      const disableBtn = document.getElementById('disableBtn');
+      const testBtn = document.getElementById('testBtn');
+      const manualCard = document.getElementById('manualCard');
+      const manualOut = document.getElementById('manualOut');
+      const copyBtn = document.getElementById('copyBtn');
+
+      let supabase = null;
+      let registration = null;
+
+      function setMsg(text, kind) {
+        msgEl.textContent = text || '';
+        msgEl.className = 'msg' + (kind ? ' ' + kind : '');
+      }
+
+      function setStatus(html, warn) {
+        statusEl.innerHTML = html;
+        statusEl.className = 'status' + (warn ? ' warn' : '');
+      }
+
+      function urlBase64ToUint8Array(base64String) {
+        const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+        const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+        const raw = atob(base64);
+        const out = new Uint8Array(raw.length);
+        for (let i = 0; i < raw.length; i += 1) out[i] = raw.charCodeAt(i);
+        return out;
+      }
+
+      async function initSupabase() {
+        try {
+          const mod = await import('https://esm.sh/@supabase/supabase-js@2.49.4');
+          supabase = mod.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+            auth: { persistSession: true, autoRefreshToken: true, detectSessionInUri: true },
+          });
+        } catch (e) {
+          supabase = null;
+        }
+      }
+
+      async function currentUser() {
+        if (!supabase) return null;
+        try {
+          const { data } = await supabase.auth.getUser();
+          return data?.user || null;
+        } catch (e) {
+          return null;
+        }
+      }
+
+      async function saveSubscription(sub) {
+        const user = await currentUser();
+        const json = sub.toJSON ? sub.toJSON() : JSON.parse(JSON.stringify(sub));
+        if (!user) return { saved: false, json };
+        const { error } = await supabase.auth.updateUser({
+          data: {
+            moneycal_push: json,
+            moneycal_push_saved_at: new Date().toISOString(),
+          },
+        });
+        if (error) return { saved: false, json, error: error.message };
+        return { saved: true, json };
+      }
+
+      async function refresh() {
+        const supported = 'serviceWorker' in navigator && 'PushManager' in window;
+        if (!supported) {
+          setStatus('이 브라우저는 웹 푸시를 지원하지 않습니다. 크롬에서 열어 주세요.', true);
+          return;
+        }
+        if (!registration) {
+          try {
+            registration = await navigator.serviceWorker.register('./sw.js', { scope: './' });
+            await navigator.serviceWorker.ready;
+          } catch (e) {
+            setStatus('서비스 워커 등록에 실패했습니다: ' + (e?.message || e), true);
+            return;
+          }
+        }
+        const permission = typeof Notification !== 'undefined' ? Notification.permission : 'denied';
+        const sub = await registration.pushManager.getSubscription();
+        if (sub) {
+          setStatus('현재 상태: <b>알림 켜짐</b> · 권한 ' + permission);
+          enableBtn.disabled = true;
+          disableBtn.disabled = false;
+          testBtn.disabled = false;
+          disableBtn.style.display = '';
+        } else {
+          setStatus('현재 상태: <b>알림 꺼짐</b> · 권한 ' + permission);
+          enableBtn.disabled = false;
+          disableBtn.disabled = true;
+          testBtn.disabled = permission !== 'granted';
+          disableBtn.style.display = 'none';
+        }
+        hintEl.textContent = permission === 'denied'
+          ? '브라우저에서 이 사이트 알림이 차단돼 있습니다. 주소창 왼쪽 자물쇠 → 알림 → 허용으로 바꿔 주세요.'
+          : '';
+      }
+
+      enableBtn.addEventListener('click', async () => {
+        enableBtn.disabled = true;
+        setMsg('알림을 설정하는 중…');
+        try {
+          const permission = await Notification.requestPermission();
+          if (permission !== 'granted') {
+            setMsg('알림 권한이 허용되지 않았습니다. 브라우저 설정에서 허용해 주세요.', 'err');
+            await refresh();
+            return;
+          }
+          if (!registration) {
+            registration = await navigator.serviceWorker.register('./sw.js', { scope: './' });
+            await navigator.serviceWorker.ready;
+          }
+          const sub = await registration.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
+          });
+          const result = await saveSubscription(sub);
+          if (result.saved) {
+            setMsg('알림을 켰습니다. 매일 오전 10시 모의매매 알림이 옵니다.', 'ok');
+          } else {
+            manualCard.style.display = 'block';
+            manualOut.value = JSON.stringify(result.json);
+            setMsg(
+              '이 브라우저에서 로그인 정보를 찾지 못해 자동 등록이 안 됩니다. 아래 구독 정보를 복사해 채팅으로 보내 주세요.',
+              'err',
+            );
+          }
+          await refresh();
+        } catch (e) {
+          setMsg('설정 중 오류: ' + (e?.message || e), 'err');
+          await refresh();
+        }
+      });
+
+      disableBtn.addEventListener('click', async () => {
+        disableBtn.disabled = true;
+        try {
+          const sub = registration ? await registration.pushManager.getSubscription() : null;
+          if (sub) await sub.unsubscribe();
+          if (supabase) {
+            try {
+              await supabase.auth.updateUser({ data: { moneycal_push: null } });
+            } catch (e) {
+              /* 무시 */
+            }
+          }
+          setMsg('알림을 껐습니다.');
+          await refresh();
+        } catch (e) {
+          setMsg('끄는 중 오류: ' + (e?.message || e), 'err');
+          await refresh();
+        }
+      });
+
+      testBtn.addEventListener('click', async () => {
+        try {
+          if (!registration) registration = await navigator.serviceWorker.ready;
+          await registration.showNotification('머니캘 테스트 알림', {
+            body: '이 알림이 보이면 폰 알림 설정이 정상입니다.',
+            icon: './icon-192.png',
+            badge: './icon-192.png',
+            tag: 'moneycal-test',
+            data: { url: './calendar' },
+          });
+          setMsg('테스트 알림을 보냈습니다. 화면에 보이지 않으면 휴대폰 설정 → 알림 → Chrome 을 확인하세요.', 'ok');
+        } catch (e) {
+          setMsg('테스트 알림 실패: ' + (e?.message || e), 'err');
+        }
+      });
+
+      copyBtn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(manualOut.value);
+          copyBtn.textContent = '복사됨 ✓';
+        } catch (e) {
+          manualOut.select();
+          document.execCommand('copy');
+          copyBtn.textContent = '복사됨 ✓';
+        }
+      });
+
+      await initSupabase();
+      await refresh();
+      if (supabase) {
+        const user = await currentUser();
+        if (!user) {
+          hintEl.textContent =
+            '머니캘에 로그인되어 있지 않습니다. 자동 등록은 로그인 후 가능하며, 지금도 구독 정보를 복사해 보낼 수 있습니다.';
+        }
+      }
+    </script>
+  </body>
+</html>
