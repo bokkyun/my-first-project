@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '../lib/supabase';
+import { FOMC_MEETINGS, FOMC_CALENDAR_URL, fomcDecisionKst } from '../data/fomcSchedule';
 
 /** 캘린더에 노출할 FRED 시리즈(sync-fred-releases 가 적재한 series_id 와 일치해야 함) */
 const TRACKED_FRED_SERIES = new Set([
@@ -97,6 +98,48 @@ function buildIsmPmiEvents(viewRange) {
   return rows.map(mapFredRowToCalendarEvent);
 }
 
+function formatUsMeetingDates(start, end) {
+  const [, sm, sd] = start.split('-').map(Number);
+  const [, em, ed] = end.split('-').map(Number);
+  return sm === em ? `${sm}월 ${sd}~${ed}일` : `${sm}월 ${sd}일~${em}월 ${ed}일`;
+}
+
+/**
+ * FOMC 금리 결정 발표일 (정적 일정, src/data/fomcSchedule.js)
+ * 발표는 회의 둘째 날 미 동부 오후 2시 → 한국 시간 다음 날 새벽(3시 또는 4시)이라 한국 날짜로 표시
+ */
+function buildFomcEvents(viewRange) {
+  if (!viewRange?.start || !viewRange?.end) return [];
+  const pad = (d, days) => {
+    const x = new Date(d);
+    x.setDate(x.getDate() + days);
+    return toYmd(x);
+  };
+  const from = pad(viewRange.start, -3);
+  const to = pad(viewRange.end, 5);
+  const today = toYmd(new Date());
+
+  return FOMC_MEETINGS
+    .map((m) => ({ ...m, ...fomcDecisionKst(m.end) }))
+    .filter((m) => m.kstYmd >= from && m.kstYmd <= to)
+    .map((m) => {
+      const baseTitle = m.sep ? 'FOMC 금리 결정 · 점도표' : 'FOMC 금리 결정';
+      const event = mapFredRowToCalendarEvent({
+        id: `fomc-${m.end}`,
+        title: `${baseTitle} (새벽 ${m.kstHour}시)`,
+        release_date: m.kstYmd,
+        status: m.kstYmd <= today ? 'released' : 'scheduled',
+        series_id: 'FOMC',
+        source_url: FOMC_CALENDAR_URL,
+        source_label: 'FOMC 회의 일정 (연준)',
+        source_name: '미국 연방준비제도 (FOMC)',
+        meeting_dates: `미국 현지 ${formatUsMeetingDates(m.start, m.end)}${m.sep ? ' · 경제전망(SEP) 발표 동반' : ''}`,
+        meeting_note: m.note || null,
+      });
+      return { ...event, title: event._fredRow.title, color: '#c62828' };
+    });
+}
+
 /**
  * Supabase fred_economic_releases → 캘린더 이벤트
  * 데이터 적재: Edge Function sync-fred-releases (FRED API)
@@ -169,7 +212,7 @@ export function useFredEconomicEvents(enabled, viewRange, userId) {
       return true;
     });
     const fredEvents = deduped.map(mapFredRowToCalendarEvent);
-    return [...fredEvents, ...buildIsmPmiEvents(viewRange)];
+    return [...fredEvents, ...buildIsmPmiEvents(viewRange), ...buildFomcEvents(viewRange)];
   }, [rawRows, enabled, viewRange]);
 
   const syncFromFred = useCallback(async () => {
