@@ -5,9 +5,10 @@ import {
 import SearchIcon from '@mui/icons-material/Search';
 import ReceiptIcon from '@mui/icons-material/Receipt';
 import ShowChartIcon from '@mui/icons-material/ShowChart';
+import CandlestickChartIcon from '@mui/icons-material/CandlestickChart';
 import CloseIcon from '@mui/icons-material/Close';
 import useMediaQuery from '@mui/material/useMediaQuery';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useUserProfile } from '../hooks/useUserProfile';
 import { useGroups } from '../hooks/useGroups';
@@ -752,6 +753,17 @@ function CalendarPage() {
               stocks={todayHotSignalStocks}
               date={todayHotSignalDate}
             />
+            <Button
+              component={Link}
+              to="/chart-tool"
+              variant="contained"
+              size="small"
+              startIcon={<CandlestickChartIcon />}
+              aria-label="차트분석기"
+              sx={{ fontWeight: 700, textTransform: 'none', borderRadius: 2, flexShrink: 0 }}
+            >
+              차트분석기
+            </Button>
             {user?.id && (
               <Button
                 variant="outlined"
