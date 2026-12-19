@@ -15,6 +15,7 @@ import TermsPage from './pages/TermsPage';
 import AboutPage from './pages/AboutPage';
 import PromoSignalsPage from './pages/PromoSignalsPage';
 import ExpensesPage from './pages/ExpensesPage';
+import ChartToolPage from './pages/ChartToolPage';
 
 /**
  * 인증이 필요한 라우트 보호 컴포넌트
@@ -54,6 +55,7 @@ function App() {
       <Route path="/update-password" element={<UpdatePasswordPage />} />
       <Route path="/calendar" element={<CalendarPage />} />
       <Route path="/promo-signals" element={<PromoSignalsPage />} />
+      <Route path="/chart-tool" element={<ChartToolPage />} />
       <Route
         path="/groups/create"
         element={

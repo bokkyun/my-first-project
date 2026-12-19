@@ -1,0 +1,953 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FIB_TARGET_FROM, FIB_TARGET_TO } from '../../utils/priceAction';
+
+/**
+ * 캔들차트 + 프라이스 액션 오버레이 (Canvas)
+ *
+ * - 캔들/거래량, 가격·날짜 축, 크로스헤어·OHLCV 툴팁
+ * - 자동 분석 오버레이: 추세 채널 · BOS · Entry Long · 피보나치 · 손절가
+ * - 수동 드로잉: 추세 채널 · BOS 수평선 · 진입 박스 · 피보나치
+ */
+
+const COLORS = {
+  bg: '#0b1220',
+  grid: 'rgba(148, 163, 184, 0.13)',
+  axis: 'rgba(148, 163, 184, 0.35)',
+  text: '#94a3b8',
+  textBright: '#e2e8f0',
+  up: '#f04452',
+  down: '#3b82f6',
+  channel: '#3b82f6',
+  channelMid: '#60a5fa',
+  bos: '#f59e0b',
+  entry: '#a855f7',
+  entryFill: 'rgba(168, 85, 247, 0.16)',
+  target: '#34d399',
+  targetFill: 'rgba(52, 211, 153, 0.10)',
+  fib: {
+    0: '#94a3b8',
+    0.786: '#22d3ee',
+    1: '#e2e8f0',
+    1.272: '#34d399',
+    1.414: '#34d399',
+  },
+  stop: '#f87171',
+  crosshair: 'rgba(226, 232, 240, 0.45)',
+};
+
+const RIGHT_MARGIN_BARS = 8;
+const FONT_FAMILY = "-apple-system, BlinkMacSystemFont, 'Malgun Gothic', 'Apple SD Gothic Neo', Roboto, sans-serif";
+
+function clamp(v, lo, hi) {
+  return Math.min(hi, Math.max(lo, v));
+}
+
+function fmtPrice(v) {
+  if (!Number.isFinite(v)) return '-';
+  const digits = Math.abs(v) >= 1000 ? 0 : Math.abs(v) >= 100 ? 1 : 2;
+  return Number(v).toLocaleString('ko-KR', { maximumFractionDigits: digits });
+}
+
+function fmtVolume(v) {
+  if (!Number.isFinite(v)) return '-';
+  if (v >= 100000000) return `${(v / 100000000).toFixed(1)}억`;
+  if (v >= 10000) return `${(v / 10000).toFixed(v >= 1000000 ? 0 : 1)}만`;
+  return Math.round(v).toLocaleString('ko-KR');
+}
+
+function fmtRatioLabel(ratio) {
+  return ratio === 0 || ratio === 1 ? String(ratio) : String(ratio);
+}
+
+function niceStep(range, targetTicks = 5) {
+  if (!(range > 0)) return 1;
+  const rough = range / targetTicks;
+  const mag = 10 ** Math.floor(Math.log10(rough));
+  const norm = rough / mag;
+  let step;
+  if (norm <= 1) step = 1;
+  else if (norm <= 2) step = 2;
+  else if (norm <= 2.5) step = 2.5;
+  else if (norm <= 5) step = 5;
+  else step = 10;
+  return step * mag;
+}
+
+function fibPrice(low, high, ratio) {
+  return low + ratio * (high - low);
+}
+
+/** 수동 채널: 두 기준점과 캔들 고저로 평행선 폭을 자동 계산 */
+function channelGeometry(p1, p2, candles, count) {
+  const di = p2.i - p1.i;
+  if (Math.abs(di) < 0.35) return null;
+  const slope = (p2.price - p1.price) / di;
+  const baseAt = (i) => p1.price + slope * (i - p1.i);
+  const from = clamp(Math.ceil(Math.min(p1.i, p2.i)), 0, count - 1);
+  const to = clamp(Math.floor(Math.max(p1.i, p2.i)), 0, count - 1);
+  let upperOffset = 0;
+  let lowerOffset = 0;
+  if (to > from) {
+    for (let k = from; k <= to; k += 1) {
+      const c = candles[k];
+      upperOffset = Math.max(upperOffset, c.high - baseAt(k));
+      lowerOffset = Math.min(lowerOffset, c.low - baseAt(k));
+    }
+  }
+  const fallbackWidth = (() => {
+    const k = clamp(to, 0, count - 1);
+    const c = candles[k];
+    return c ? Math.max(c.high - c.low, c.close * 0.02) : Math.max(p1.price * 0.03, 1);
+  })();
+  if (slope >= 0) {
+    lowerOffset = Math.min(lowerOffset, 0);
+    if (upperOffset - lowerOffset < fallbackWidth * 0.4) upperOffset = lowerOffset + fallbackWidth;
+  } else {
+    upperOffset = Math.max(upperOffset, 0);
+    if (upperOffset - lowerOffset < fallbackWidth * 0.4) lowerOffset = upperOffset - fallbackWidth;
+  }
+  return {
+    slope,
+    baseAt,
+    lowerAt: (i) => baseAt(i) + lowerOffset,
+    midAt: (i) => baseAt(i) + (lowerOffset + upperOffset) / 2,
+    upperAt: (i) => baseAt(i) + upperOffset,
+    startIndex: Math.min(p1.i, p2.i),
+  };
+}
+
+function CandleChart({
+  candles,
+  analysis,
+  showAuto = true,
+  tool = 'select',
+  drawings = [],
+  onAddDrawing,
+  height = 460,
+}) {
+  const wrapRef = useRef(null);
+  const canvasRef = useRef(null);
+  const layoutRef = useRef(null);
+  const draftRef = useRef([]);
+  const dragRef = useRef(null);
+
+  const [size, setSize] = useState({ w: 0, h: height });
+  const [hover, setHover] = useState(null);
+  const [draftPoints, setDraftPoints] = useState([]);
+
+  const count = candles.length;
+
+  // 컨테이너 크기 추적
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return undefined;
+    const update = () => {
+      const rect = el.getBoundingClientRect();
+      const w = Math.max(200, Math.round(rect.width));
+      const h = Math.max(240, Math.round(rect.height || height));
+      setSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    window.addEventListener('resize', update);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', update);
+    };
+  }, [height]);
+
+  const setDraft = useCallback((points) => {
+    draftRef.current = points;
+    setDraftPoints(points);
+  }, []);
+
+  // 도구·종목(캔들)이 바뀌면 그리던 도형 초기화
+  useEffect(() => {
+    dragRef.current = null;
+    setDraft([]);
+  }, [tool, candles, setDraft]);
+
+  // ── 가격 범위 계산 (캔들 + 오버레이) ──
+  const priceRange = useMemo(() => {
+    if (count === 0) return { min: 0, max: 1 };
+    let min = Infinity;
+    let max = -Infinity;
+    const include = (v) => {
+      if (!Number.isFinite(v)) return;
+      if (v < min) min = v;
+      if (v > max) max = v;
+    };
+    for (const c of candles) {
+      include(c.low);
+      include(c.high);
+    }
+    if (showAuto && analysis) {
+      const { channel, bos, entry, fib, stop } = analysis;
+      if (channel) {
+        for (const i of [channel.startIndex, count - 1 + RIGHT_MARGIN_BARS]) {
+          include(channel.lowerAt(i));
+          include(channel.upperAt(i));
+        }
+      }
+      if (bos) include(bos.level);
+      if (entry) {
+        include(entry.low);
+        include(entry.high);
+      }
+      if (fib) {
+        include(fib.low);
+        include(fib.target2);
+      }
+      if (Number.isFinite(stop)) include(stop);
+    }
+    for (const d of drawings) {
+      if (d.type === 'bos') include(d.price);
+      else if (d.type === 'zone' || d.type === 'fib') {
+        include(d.p1.price);
+        include(d.p2.price);
+        if (d.type === 'fib') {
+          const low = Math.min(d.p1.price, d.p2.price);
+          const high = Math.max(d.p1.price, d.p2.price);
+          include(low + FIB_TARGET_TO * (high - low));
+        }
+      } else if (d.type === 'channel') {
+        const g = channelGeometry(d.p1, d.p2, candles, count);
+        if (g) {
+          for (const i of [Math.max(0, Math.floor(g.startIndex)), count - 1]) {
+            include(g.lowerAt(i));
+            include(g.upperAt(i));
+          }
+        }
+      }
+    }
+    if (!Number.isFinite(min) || !Number.isFinite(max) || min === max) {
+      return { min: min === max ? min - 1 : 0, max: min === max ? max + 1 : 1 };
+    }
+    const pad = (max - min) * 0.07;
+    return { min: min - pad, max: max + pad };
+  }, [candles, analysis, showAuto, drawings, count]);
+
+  // ── 그리기 ──
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || size.w <= 0 || size.h <= 0) return;
+    const dpr = window.devicePixelRatio || 1;
+    if (canvas.width !== Math.round(size.w * dpr) || canvas.height !== Math.round(size.h * dpr)) {
+      canvas.width = Math.round(size.w * dpr);
+      canvas.height = Math.round(size.h * dpr);
+    }
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const W = size.w;
+    const H = size.h;
+
+    const axisW = W < 420 ? 50 : 58;
+    const plotLeft = 8;
+    const plotRight = W - axisW;
+    const plotTop = 28;
+    const plotBottom = H - 20;
+    const plotH = plotBottom - plotTop;
+    const volH = Math.max(32, Math.round(plotH * 0.15));
+    const priceTop = plotTop;
+    const priceBottom = plotBottom - volH - 8;
+    const volTop = priceBottom + 8;
+    const priceH = Math.max(60, priceBottom - priceTop);
+
+    const barW = (plotRight - plotLeft) / (count + RIGHT_MARGIN_BARS);
+    const xAt = (i) => plotLeft + (i + 0.5) * barW;
+    const indexAt = (x) => (x - plotLeft) / barW - 0.5;
+    const yAt = (p) => priceTop + ((priceRange.max - p) / (priceRange.max - priceRange.min)) * priceH;
+    const priceAt = (y) => priceRange.max - ((y - priceTop) / priceH) * (priceRange.max - priceRange.min);
+
+    layoutRef.current = {
+      W, H, plotLeft, plotRight, plotTop, plotBottom, priceTop, priceBottom, volTop,
+      barW, xAt, indexAt, yAt, priceAt, count, min: priceRange.min, max: priceRange.max,
+    };
+
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = COLORS.bg;
+    ctx.fillRect(0, 0, W, H);
+
+    // ── 그리드/축 ──
+    const step = niceStep(priceRange.max - priceRange.min, W < 420 ? 4 : 5);
+    ctx.font = `10px ${FONT_FAMILY}`;
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 1;
+    const firstTick = Math.ceil(priceRange.min / step) * step;
+    for (let p = firstTick; p <= priceRange.max; p += step) {
+      const y = Math.round(yAt(p)) + 0.5;
+      if (y < priceTop + 2 || y > priceBottom - 2) continue;
+      ctx.strokeStyle = COLORS.grid;
+      ctx.beginPath();
+      ctx.moveTo(plotLeft, y);
+      ctx.lineTo(plotRight, y);
+      ctx.stroke();
+      ctx.fillStyle = COLORS.text;
+      ctx.textAlign = 'left';
+      ctx.fillText(fmtPrice(p), plotRight + 5, y);
+    }
+    // 세로 날짜 그리드
+    const dateEvery = Math.max(1, Math.ceil(count / (W < 420 ? 4 : 6)));
+    ctx.textAlign = 'center';
+    for (let i = Math.max(0, count - 1 - ((count - 1) % dateEvery)); i >= 0; i -= dateEvery) {
+      const x = Math.round(xAt(i)) + 0.5;
+      if (x < plotLeft + 12 || x > plotRight - 12) continue;
+      ctx.strokeStyle = COLORS.grid;
+      ctx.beginPath();
+      ctx.moveTo(x, priceTop);
+      ctx.lineTo(x, plotBottom);
+      ctx.stroke();
+      const label = candles[i].date ? candles[i].date.slice(5).replace('-', '.') : '';
+      ctx.fillStyle = COLORS.text;
+      ctx.fillText(label, x, plotBottom + 11);
+    }
+    // 구분선 (가격/거래량)
+    ctx.strokeStyle = COLORS.axis;
+    ctx.beginPath();
+    ctx.moveTo(plotLeft, priceBottom + 4.5);
+    ctx.lineTo(plotRight, priceBottom + 4.5);
+    ctx.moveTo(plotLeft + 0.5, plotTop);
+    ctx.lineTo(plotLeft + 0.5, plotBottom);
+    ctx.moveTo(plotRight + 0.5, plotTop);
+    ctx.lineTo(plotRight + 0.5, plotBottom);
+    ctx.stroke();
+    ctx.fillStyle = COLORS.text;
+    ctx.textAlign = 'left';
+    ctx.fillText('거래량', plotLeft + 4, volTop + 7);
+
+    const drawPill = (x, y, text, bg, fg = '#fff', align = 'left', font = `700 10px ${FONT_FAMILY}`) => {
+      ctx.font = font;
+      const w = ctx.measureText(text).width + 12;
+      const h = 16;
+      let left = align === 'right' ? x - w : x;
+      left = clamp(left, plotLeft + 2, plotRight - w - 2);
+      const top = clamp(y - h / 2, plotTop + 1, plotBottom - h - 1);
+      ctx.fillStyle = bg;
+      ctx.beginPath();
+      ctx.roundRect(left, top, w, h, 4);
+      ctx.fill();
+      ctx.fillStyle = fg;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, left + 6, top + h / 2 + 0.5);
+      return { left, top, w, h };
+    };
+
+    const drawHLine = (fromIndex, price, color, { dash = [], width = 1.2, toRight = true } = {}) => {
+      const y = Math.round(yAt(price)) + 0.5;
+      if (y < plotTop || y > priceBottom) return;
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.setLineDash(dash);
+      ctx.beginPath();
+      ctx.moveTo(clamp(xAt(fromIndex), plotLeft, plotRight), y);
+      ctx.lineTo(toRight ? plotRight : clamp(xAt(fromIndex), plotLeft, plotRight), y);
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    const rightEdgeIndex = count - 1 + RIGHT_MARGIN_BARS;
+
+    // ── 자동 분석: 아래 레이어 (채널·피보나치·진입박스) ──
+    if (showAuto && analysis) {
+      const { channel, fib, entry } = analysis;
+      if (channel) {
+        const x1 = clamp(xAt(Math.max(0, channel.startIndex)), plotLeft, plotRight);
+        const x2 = clamp(xAt(rightEdgeIndex), plotLeft, plotRight);
+        const upA = channel.upperAt(channel.startIndex);
+        const upB = channel.upperAt(rightEdgeIndex);
+        const loA = channel.lowerAt(channel.startIndex);
+        const loB = channel.lowerAt(rightEdgeIndex);
+        ctx.save();
+        ctx.fillStyle = 'rgba(59, 130, 246, 0.07)';
+        ctx.beginPath();
+        ctx.moveTo(x1, yAt(upA));
+        ctx.lineTo(x2, yAt(upB));
+        ctx.lineTo(x2, yAt(loB));
+        ctx.lineTo(x1, yAt(loA));
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+        ctx.save();
+        ctx.strokeStyle = COLORS.channel;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(x1, yAt(upA));
+        ctx.lineTo(x2, yAt(upB));
+        ctx.moveTo(x1, yAt(loA));
+        ctx.lineTo(x2, yAt(loB));
+        ctx.stroke();
+        ctx.strokeStyle = COLORS.channelMid;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(x1, yAt(channel.midAt(channel.startIndex)));
+        ctx.lineTo(x2, yAt(channel.midAt(rightEdgeIndex)));
+        ctx.stroke();
+        ctx.restore();
+      }
+      if (fib) {
+        const x1 = clamp(xAt(Math.max(0, fib.startIndex)), plotLeft, plotRight);
+        const x2 = clamp(xAt(rightEdgeIndex), plotLeft, plotRight);
+        // 목표 구간 박스 (1.272 ~ 1.414)
+        const ty1 = yAt(fib.target1);
+        const ty2 = yAt(fib.target2);
+        ctx.save();
+        ctx.fillStyle = COLORS.targetFill;
+        ctx.fillRect(x1, Math.min(ty1, ty2), x2 - x1, Math.abs(ty2 - ty1));
+        ctx.strokeStyle = 'rgba(52, 211, 153, 0.55)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 3]);
+        ctx.strokeRect(Math.round(x1) + 0.5, Math.round(Math.min(ty1, ty2)) + 0.5, x2 - x1, Math.max(1, Math.abs(ty2 - ty1)));
+        ctx.restore();
+        for (const level of fib.levels) {
+          const y = yAt(level.price);
+          const color = COLORS.fib[level.ratio] || COLORS.text;
+          ctx.save();
+          ctx.strokeStyle = color;
+          ctx.globalAlpha = level.ratio === 0 ? 0.6 : 0.85;
+          ctx.lineWidth = level.ratio === 1.272 || level.ratio === 1.414 ? 1.4 : 1;
+          ctx.setLineDash(level.ratio === 0 || level.ratio === 1 ? [5, 4] : []);
+          ctx.beginPath();
+          ctx.moveTo(x1, y);
+          ctx.lineTo(x2, y);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+      if (entry) {
+        const x1 = clamp(xAt(Math.max(0, entry.startIndex)), plotLeft, plotRight);
+        const x2 = clamp(xAt(rightEdgeIndex), plotLeft, plotRight);
+        const y1 = yAt(entry.high);
+        const y2 = yAt(entry.low);
+        ctx.save();
+        ctx.fillStyle = COLORS.entryFill;
+        ctx.fillRect(x1, Math.min(y1, y2), x2 - x1, Math.abs(y2 - y1));
+        ctx.strokeStyle = COLORS.entry;
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(Math.round(x1) + 0.5, Math.round(Math.min(y1, y2)) + 0.5, x2 - x1, Math.max(1, Math.abs(y2 - y1)));
+        ctx.restore();
+      }
+    }
+
+    // ── 수동 드로잉 (아래 레이어) ──
+    const drawManualUnder = (d, preview = false) => {
+      if (!d) return;
+      ctx.save();
+      ctx.globalAlpha = preview ? 0.7 : 1;
+      if (d.type === 'channel') {
+        const g = channelGeometry(d.p1, d.p2, candles, count);
+        if (g) {
+          const x1 = clamp(xAt(Math.max(0, g.startIndex)), plotLeft, plotRight);
+          const x2 = clamp(xAt(rightEdgeIndex), plotLeft, plotRight);
+          const sIdx = Math.max(0, g.startIndex);
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
+          ctx.beginPath();
+          ctx.moveTo(x1, yAt(g.upperAt(sIdx)));
+          ctx.lineTo(x2, yAt(g.upperAt(rightEdgeIndex)));
+          ctx.lineTo(x2, yAt(g.lowerAt(rightEdgeIndex)));
+          ctx.lineTo(x1, yAt(g.lowerAt(sIdx)));
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(x1, yAt(g.upperAt(sIdx)));
+          ctx.lineTo(x2, yAt(g.upperAt(rightEdgeIndex)));
+          ctx.moveTo(x1, yAt(g.lowerAt(sIdx)));
+          ctx.lineTo(x2, yAt(g.lowerAt(rightEdgeIndex)));
+          ctx.stroke();
+          ctx.strokeStyle = 'rgba(125, 211, 252, 0.85)';
+          ctx.lineWidth = 1;
+          ctx.setLineDash([4, 4]);
+          ctx.beginPath();
+          ctx.moveTo(x1, yAt(g.midAt(sIdx)));
+          ctx.lineTo(x2, yAt(g.midAt(rightEdgeIndex)));
+          ctx.stroke();
+        }
+      } else if (d.type === 'zone') {
+        const xa = xAt(d.p1.i);
+        const xb = xAt(d.p2.i);
+        const ya = yAt(d.p1.price);
+        const yb = yAt(d.p2.price);
+        const left = Math.min(xa, xb);
+        const width = Math.max(4, Math.abs(xb - xa));
+        const top = Math.min(ya, yb);
+        const h = Math.max(2, Math.abs(yb - ya));
+        ctx.fillStyle = COLORS.entryFill;
+        ctx.fillRect(left, top, width, h);
+        ctx.strokeStyle = COLORS.entry;
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(Math.round(left) + 0.5, Math.round(top) + 0.5, width, h);
+      } else if (d.type === 'fib') {
+        const low = Math.min(d.p1.price, d.p2.price);
+        const high = Math.max(d.p1.price, d.p2.price);
+        if (high > low) {
+          const x1 = clamp(xAt(Math.min(d.p1.i, d.p2.i)), plotLeft, plotRight);
+          const x2 = clamp(xAt(rightEdgeIndex), plotLeft, plotRight);
+          const ty1 = yAt(fibPrice(low, high, FIB_TARGET_FROM));
+          const ty2 = yAt(fibPrice(low, high, FIB_TARGET_TO));
+          ctx.fillStyle = COLORS.targetFill;
+          ctx.fillRect(x1, Math.min(ty1, ty2), x2 - x1, Math.abs(ty2 - ty1));
+          for (const ratio of [0, 0.786, 1, 1.272, 1.414]) {
+            const p = fibPrice(low, high, ratio);
+            const y = yAt(p);
+            ctx.strokeStyle = COLORS.fib[ratio];
+            ctx.lineWidth = ratio >= 1.272 ? 1.4 : 1;
+            ctx.setLineDash(ratio === 0 || ratio === 1 ? [5, 4] : []);
+            ctx.beginPath();
+            ctx.moveTo(x1, y);
+            ctx.lineTo(x2, y);
+            ctx.stroke();
+          }
+        }
+      } else if (d.type === 'bos') {
+        const y = Math.round(yAt(d.price)) + 0.5;
+        ctx.strokeStyle = COLORS.bos;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(clamp(xAt(d.i), plotLeft, plotRight), y);
+        ctx.lineTo(plotRight, y);
+        ctx.stroke();
+      }
+      ctx.restore();
+    };
+
+    for (const d of drawings) drawManualUnder(d);
+
+    // 초안(그리는 중) 미리보기 - 아래 레이어
+    if (draftPoints.length >= 1 && hover) {
+      const p1 = draftPoints[0];
+      const p2 = draftPoints[1] || { i: hover.i, price: hover.price };
+      if (tool === 'zone' && draftPoints.length >= 1) {
+        drawManualUnder({ type: 'zone', p1, p2 }, true);
+      } else if (tool === 'channel' && draftPoints.length === 1) {
+        drawManualUnder({ type: 'channel', p1, p2 }, true);
+      } else if (tool === 'fib' && draftPoints.length === 1) {
+        drawManualUnder({ type: 'fib', p1, p2 }, true);
+      }
+    }
+
+    // ── 캔들 + 거래량 ──
+    let maxVol = 0;
+    for (const c of candles) if (c.volume > maxVol) maxVol = c.volume;
+    const bodyW = Math.max(1, barW * 0.62);
+    const hoverIdx = hover?.inside ? Math.round(hover.i) : -1;
+    if (hoverIdx >= 0 && hoverIdx < count) {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+      ctx.fillRect(xAt(hoverIdx) - barW / 2, priceTop, barW, plotBottom - priceTop);
+    }
+    for (let i = 0; i < count; i += 1) {
+      const c = candles[i];
+      const x = xAt(i);
+      const up = c.close >= c.open;
+      const color = up ? COLORS.up : COLORS.down;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = Math.min(1.6, Math.max(1, barW * 0.12));
+      ctx.beginPath();
+      ctx.moveTo(x, yAt(c.high));
+      ctx.lineTo(x, yAt(c.low));
+      ctx.stroke();
+      const yO = yAt(c.open);
+      const yC = yAt(c.close);
+      const top = Math.min(yO, yC);
+      const h = Math.max(1, Math.abs(yC - yO));
+      ctx.fillStyle = color;
+      ctx.fillRect(x - bodyW / 2, top, bodyW, h);
+      if (maxVol > 0) {
+        const vh = (c.volume / maxVol) * (plotBottom - volTop);
+        ctx.fillStyle = up ? 'rgba(240, 68, 82, 0.45)' : 'rgba(59, 130, 246, 0.45)';
+        ctx.fillRect(x - bodyW / 2, plotBottom - vh, bodyW, Math.max(1, vh));
+      }
+    }
+
+    // ── 자동 분석: 위 레이어 (라벨·BOS·손절) ──
+    if (showAuto && analysis) {
+      const { channel, bos, entry, fib, stop } = analysis;
+      if (channel) {
+        ctx.font = `700 10px ${FONT_FAMILY}`;
+        ctx.fillStyle = 'rgba(96, 165, 250, 0.95)';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        const chStart = Math.max(0, Math.ceil(channel.startIndex));
+        const chLabelX = clamp(xAt(chStart) + 5, plotLeft + 3, plotRight - 50);
+        const chLabelY = clamp(yAt(channel.upperAt(chStart)) + 11, plotTop + 8, priceBottom - 8);
+        ctx.fillText('추세 채널', chLabelX, chLabelY);
+      }
+      if (fib) {
+        const x1 = clamp(xAt(Math.max(0, fib.startIndex)), plotLeft, plotRight);
+        const labelRight = x1 - 6;
+        const useLeft = labelRight - plotLeft < 96;
+        const labels = fib.levels
+          .map((level) => ({ level, lineY: yAt(level.price) }))
+          .filter((it) => it.lineY >= plotTop + 8 && it.lineY <= priceBottom - 4)
+          .sort((a, b) => a.lineY - b.lineY);
+        const minGap = 13;
+        for (let i = 0; i < labels.length; i += 1) {
+          labels[i].labelY = i === 0 ? labels[i].lineY : Math.max(labels[i].lineY, labels[i - 1].labelY + minGap);
+        }
+        if (labels.length > 0 && labels[labels.length - 1].labelY > priceBottom - 8) {
+          const shift = labels[labels.length - 1].labelY - (priceBottom - 8);
+          for (const it of labels) it.labelY -= shift;
+        }
+        if (labels.length > 0 && labels[0].labelY < plotTop + 8) {
+          let nextY = plotTop + 8;
+          for (const it of labels) {
+            it.labelY = Math.max(it.labelY, nextY);
+            nextY = it.labelY + minGap;
+          }
+        }
+        ctx.font = `10px ${FONT_FAMILY}`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'bottom';
+        for (const it of labels) {
+          const color = COLORS.fib[it.level.ratio] || COLORS.text;
+          const text = `${fmtRatioLabel(it.level.ratio)} · ${fmtPrice(it.level.price)}`;
+          const tw = ctx.measureText(text).width;
+          const bx = useLeft ? x1 + 4 : labelRight - tw - 6;
+          ctx.fillStyle = 'rgba(11, 18, 32, 0.78)';
+          ctx.fillRect(bx, it.labelY - 11.5, tw + 6, 12.5);
+          ctx.fillStyle = color;
+          ctx.fillText(text, bx + 3, it.labelY - 1);
+          if (Math.abs(it.labelY - it.lineY) > 2) {
+            ctx.beginPath();
+            ctx.arc(x1, it.lineY, 2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+      if (bos) {
+        const y = Math.round(yAt(bos.level)) + 0.5;
+        if (y >= plotTop && y <= priceBottom) {
+          ctx.save();
+          ctx.strokeStyle = COLORS.bos;
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash(bos.broken ? [] : [6, 4]);
+          ctx.beginPath();
+          ctx.moveTo(clamp(xAt(bos.pivotIndex), plotLeft, plotRight), y);
+          ctx.lineTo(plotRight, y);
+          ctx.stroke();
+          ctx.restore();
+          if (bos.broken && bos.breakIndex != null) {
+            const bx = clamp(xAt(bos.breakIndex), plotLeft, plotRight);
+            ctx.fillStyle = COLORS.bos;
+            ctx.beginPath();
+            ctx.arc(bx, y, 3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          drawPill(plotRight - 4, y - 12, bos.broken ? 'BOS' : 'BOS 대기', COLORS.bos, '#1f2937', 'right');
+        }
+      }
+      if (entry) {
+        const x1 = clamp(xAt(Math.max(0, entry.startIndex)), plotLeft, plotRight);
+        const yTop = Math.min(yAt(entry.high), yAt(entry.low));
+        const yBottom = Math.max(yAt(entry.high), yAt(entry.low));
+        const pillY = yTop - 10 > plotTop + 8 ? yTop - 10 : Math.min(yBottom + 10, priceBottom - 8);
+        drawPill(x1 + 3, pillY, entry.label, COLORS.entry, '#fff', 'left');
+      }
+      if (Number.isFinite(stop) && stop > priceRange.min && stop < priceRange.max) {
+        drawHLine(entry ? Math.max(0, entry.startIndex) : count - 1, stop, COLORS.stop, { dash: [4, 4], width: 1.2 });
+        drawPill(plotRight - 4, yAt(stop) + 11, `손절 ${fmtPrice(stop)}`, 'rgba(248, 113, 113, 0.95)', '#450a0a', 'right', `700 10px ${FONT_FAMILY}`);
+      }
+    }
+
+    // ── 수동 드로잉 라벨 ──
+    for (const d of drawings) {
+      if (d.type === 'bos') {
+        drawPill(plotRight - 4, yAt(d.price) - 12, 'BOS', COLORS.bos, '#1f2937', 'right');
+      } else if (d.type === 'zone') {
+        const left = Math.min(xAt(d.p1.i), xAt(d.p2.i));
+        const top = Math.min(yAt(d.p1.price), yAt(d.p2.price));
+        const bottom = Math.max(yAt(d.p1.price), yAt(d.p2.price));
+        const py = top - 10 > plotTop + 8 ? top - 10 : Math.min(bottom + 10, priceBottom - 8);
+        drawPill(clamp(left, plotLeft, plotRight) + 3, py, 'Entry Long', COLORS.entry, '#fff', 'left');
+      } else if (d.type === 'fib') {
+        const low = Math.min(d.p1.price, d.p2.price);
+        const high = Math.max(d.p1.price, d.p2.price);
+        if (high > low) {
+          const x1 = clamp(xAt(Math.min(d.p1.i, d.p2.i)), plotLeft, plotRight);
+          ctx.font = `10px ${FONT_FAMILY}`;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'bottom';
+          for (const ratio of [0, 0.786, 1, 1.272, 1.414]) {
+            const p = fibPrice(low, high, ratio);
+            const y = yAt(p);
+            if (y < plotTop + 10 || y > priceBottom - 2) continue;
+            const text = `${ratio} · ${fmtPrice(p)}`;
+            const tw = ctx.measureText(text).width + 6;
+            ctx.fillStyle = 'rgba(11, 18, 32, 0.72)';
+            ctx.fillRect(x1 + 1, y - 13, tw, 13);
+            ctx.fillStyle = COLORS.fib[ratio];
+            ctx.fillText(text, x1 + 4, y - 2.5);
+          }
+        }
+      }
+    }
+
+    // 초안 미리보기 라벨
+    if (draftPoints.length === 1 && hover && (tool === 'fib' || tool === 'bos')) {
+      if (tool === 'fib') {
+        const low = Math.min(draftPoints[0].price, hover.price);
+        const high = Math.max(draftPoints[0].price, hover.price);
+        if (high > low) {
+          drawPill(plotLeft + 4, plotTop + 12, `피보나치 0 ~ 1.414 (${fmtPrice(low)} → ${fmtPrice(high)})`, 'rgba(15, 23, 42, 0.9)', '#e2e8f0', 'left', `700 10px ${FONT_FAMILY}`);
+        }
+      }
+    }
+
+    // ── 현재가 라인 + 축 배지 ──
+    if (count > 0) {
+      const last = candles[count - 1];
+      const prev = count > 1 ? candles[count - 2] : null;
+      const up = prev ? last.close >= prev.close : last.close >= last.open;
+      const lineColor = up ? COLORS.up : COLORS.down;
+      const y = Math.round(yAt(last.close)) + 0.5;
+      if (y >= priceTop && y <= priceBottom) {
+        ctx.save();
+        ctx.strokeStyle = lineColor;
+        ctx.globalAlpha = 0.75;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(plotLeft, y);
+        ctx.lineTo(plotRight, y);
+        ctx.stroke();
+        ctx.restore();
+      }
+      const badgeY = clamp(yAt(last.close), priceTop + 8, priceBottom - 8);
+      ctx.font = `700 10px ${FONT_FAMILY}`;
+      const label = fmtPrice(last.close);
+      const w = Math.max(axisW - 4, ctx.measureText(label).width + 8);
+      ctx.fillStyle = lineColor;
+      ctx.beginPath();
+      ctx.roundRect(plotRight + 2, badgeY - 8, w, 16, 4);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, plotRight + 6, badgeY + 0.5);
+    }
+
+    // ── 크로스헤어 + 상단 OHLCV ──
+    const focusIndex = hover?.inside ? clamp(Math.round(hover.i), 0, count - 1) : count - 1;
+    const focus = count > 0 ? candles[focusIndex] : null;
+    const focusPrev = focusIndex > 0 ? candles[focusIndex - 1] : null;
+    const focusChange = focus && focusPrev && focusPrev.close > 0
+      ? ((focus.close - focusPrev.close) / focusPrev.close) * 100
+      : (focus ? ((focus.close - focus.open) / focus.open) * 100 : 0);
+    if (focus) {
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.font = `700 10.5px ${FONT_FAMILY}`;
+      const dateStr = focus.date ? focus.date.slice(2).replace(/-/g, '.') : '';
+      let x = plotLeft + 2;
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillText(dateStr, x, 14);
+      x += ctx.measureText(dateStr).width + 8;
+      ctx.font = `10.5px ${FONT_FAMILY}`;
+      const items = [
+        ['시', focus.open, null],
+        ['고', focus.high, null],
+        ['저', focus.low, null],
+        ['종', focus.close, focusChange >= 0 ? COLORS.up : COLORS.down],
+      ];
+      for (const [k, v, color] of items) {
+        const txt = `${k} ${fmtPrice(v)}`;
+        ctx.fillStyle = color || '#cbd5e1';
+        if (x + ctx.measureText(txt).width > plotRight - 2) break;
+        ctx.fillText(txt, x, 14);
+        x += ctx.measureText(txt).width + 7;
+      }
+      const pctText = `${focusChange >= 0 ? '+' : ''}${focusChange.toFixed(2)}%`;
+      if (x + ctx.measureText(pctText).width < plotRight - 2) {
+        ctx.fillStyle = focusChange >= 0 ? COLORS.up : COLORS.down;
+        ctx.fillText(pctText, x, 14);
+        x += ctx.measureText(pctText).width + 8;
+      }
+      const volText = `량 ${fmtVolume(focus.volume)}`;
+      if (W >= 480 && x + ctx.measureText(volText).width < plotRight - 2) {
+        ctx.fillStyle = COLORS.text;
+        ctx.fillText(volText, x, 14);
+      }
+    }
+
+    if (hover?.inside && count > 0) {
+      const idx = clamp(Math.round(hover.i), 0, count - 1);
+      const cx = Math.round(xAt(idx)) + 0.5;
+      ctx.save();
+      ctx.strokeStyle = COLORS.crosshair;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(cx, priceTop);
+      ctx.lineTo(cx, plotBottom);
+      ctx.stroke();
+      const hy = clamp(hover.y, priceTop, priceBottom);
+      ctx.beginPath();
+      ctx.moveTo(plotLeft, Math.round(hy) + 0.5);
+      ctx.lineTo(plotRight, Math.round(hy) + 0.5);
+      ctx.stroke();
+      ctx.restore();
+      // 가격 배지
+      const priceLabel = fmtPrice(clamp(hover.price, priceRange.min, priceRange.max));
+      ctx.font = `700 10px ${FONT_FAMILY}`;
+      const bw = Math.max(axisW - 4, ctx.measureText(priceLabel).width + 8);
+      ctx.fillStyle = '#334155';
+      ctx.beginPath();
+      ctx.roundRect(plotRight + 2, hy - 8, bw, 16, 4);
+      ctx.fill();
+      ctx.fillStyle = '#f8fafc';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(priceLabel, plotRight + 6, hy + 0.5);
+      // 날짜 배지
+      const dLabel = candles[idx].date ? candles[idx].date.slice(5).replace('-', '.') : '';
+      ctx.font = `700 10px ${FONT_FAMILY}`;
+      const dw = ctx.measureText(dLabel).width + 12;
+      const dx = clamp(cx - dw / 2, plotLeft, plotRight - dw);
+      ctx.fillStyle = '#334155';
+      ctx.beginPath();
+      ctx.roundRect(dx, plotBottom + 2, dw, 15, 4);
+      ctx.fill();
+      ctx.fillStyle = '#f8fafc';
+      ctx.textAlign = 'center';
+      ctx.fillText(dLabel, dx + dw / 2, plotBottom + 10);
+    }
+  });
+
+  // ── 포인터 좌표 → 데이터 좌표 ──
+  const eventToPoint = useCallback((e) => {
+    const canvas = canvasRef.current;
+    const layout = layoutRef.current;
+    if (!canvas || !layout) return null;
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const i = clamp(layout.indexAt(x), -0.4, layout.count - 1 + RIGHT_MARGIN_BARS - 0.2);
+    const price = clamp(layout.priceAt(y), layout.min, layout.max);
+    const inside = x >= layout.plotLeft && x <= layout.plotRight && y >= layout.priceTop && y <= layout.plotBottom;
+    return { x, y, i, price, inside };
+  }, []);
+
+  const handlePointerMove = useCallback((e) => {
+    const pt = eventToPoint(e);
+    if (!pt) return;
+    setHover(pt);
+    if (tool === 'zone' && dragRef.current) {
+      const anchor = dragRef.current.anchor;
+      setDraft([anchor, { i: pt.i, price: pt.price }]);
+    }
+  }, [eventToPoint, tool, setDraft]);
+
+  const handlePointerLeave = useCallback(() => {
+    setHover(null);
+  }, []);
+
+  const handlePointerDown = useCallback((e) => {
+    if (tool === 'select') {
+      const pt = eventToPoint(e);
+      if (pt) setHover(pt);
+      return;
+    }
+    if (e.button != null && e.button !== 0) return;
+    const pt = eventToPoint(e);
+    if (!pt || !pt.inside) return;
+    e.preventDefault();
+    setHover(pt);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+    const point = { i: pt.i, price: pt.price };
+
+    if (tool === 'bos') {
+      onAddDrawing?.({ type: 'bos', price: point.price, i: clamp(point.i, 0, count - 1) });
+      return;
+    }
+    if (tool === 'channel' || tool === 'fib') {
+      if (draftRef.current.length === 0) {
+        setDraft([point]);
+      } else {
+        const p1 = draftRef.current[0];
+        onAddDrawing?.({ type: tool, p1, p2: point });
+        setDraft([]);
+      }
+      return;
+    }
+    if (tool === 'zone') {
+      if (draftRef.current.length === 0) {
+        dragRef.current = { startX: pt.x, startY: pt.y, anchor: point, isSecond: false };
+        setDraft([point]);
+      } else {
+        dragRef.current = { startX: pt.x, startY: pt.y, anchor: draftRef.current[0], isSecond: true };
+        // 두 번째 클릭 지점으로 바로 박스 확정 가능하도록 미리보기 갱신
+        setDraft([draftRef.current[0], point]);
+      }
+    }
+  }, [tool, eventToPoint, onAddDrawing, count, setDraft]);
+
+  const handlePointerUp = useCallback((e) => {
+    if (tool !== 'zone' || !dragRef.current) return;
+    const drag = dragRef.current;
+    dragRef.current = null;
+    const pt = eventToPoint(e);
+    if (!pt) {
+      setDraft([]);
+      return;
+    }
+    const moved = Math.hypot(pt.x - drag.startX, pt.y - drag.startY);
+    if (draftRef.current.length >= 2 || moved > 6 || drag.isSecond) {
+      let p2 = { i: pt.i, price: pt.price };
+      const p1 = drag.anchor;
+      if (Math.abs(p2.i - p1.i) < 0.5) p2 = { ...p2, i: clamp(p1.i + 4, 0, count - 1 + RIGHT_MARGIN_BARS - 1) };
+      if (Math.abs(p2.price - p1.price) < Math.max(0.001, p1.price * 0.002)) {
+        p2 = { ...p2, price: p1.price * 1.02 };
+      }
+      onAddDrawing?.({ type: 'zone', p1, p2 });
+      setDraft([]);
+    } else {
+      // 클릭만 한 경우: 두 번째 클릭을 기다림
+      setDraft([drag.anchor]);
+    }
+  }, [tool, eventToPoint, onAddDrawing, count, setDraft]);
+
+  const cursor = tool === 'select' ? 'crosshair' : 'crosshair';
+
+  return (
+    <div
+      ref={wrapRef}
+      style={{
+        position: 'relative',
+        width: '100%',
+        height,
+        borderRadius: 12,
+        overflow: 'hidden',
+        background: COLORS.bg,
+      }}
+    >
+      <canvas
+        ref={canvasRef}
+        role="img"
+        aria-label="일봉 캔들차트와 프라이스 액션 분석 오버레이"
+        style={{
+          width: '100%',
+          height: '100%',
+          display: 'block',
+          cursor,
+          touchAction: tool === 'select' ? 'pan-y' : 'none',
+          userSelect: 'none',
+        }}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        onPointerLeave={handlePointerLeave}
+      />
+    </div>
+  );
+}
+
+export default CandleChart;

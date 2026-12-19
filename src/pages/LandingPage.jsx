@@ -29,6 +29,11 @@ const FEATURES = [
     desc: '비회원도 메인 캘린더에서 아파트 청약·분양 표시를 켜면 국토교통부 등 공공데이터 무순위·청약 분양 일정을 겹쳐 볼 수 있습니다. VITE_DATA_GO_KR_SERVICE_KEY 등이 빌드·배포 환경에 설정되어 있어야 합니다.',
   },
   {
+    icon: <ShowChart sx={{ fontSize: 40, color: '#d81b60' }} />,
+    title: 'BOS·피보나치 차트 분석',
+    desc: '국내 주식 일봉에서 추세 채널·BOS 구조 돌파·되돌림 진입 구간(Entry Long)·피보나치 목표가(1.272~1.414)를 자동으로 표시하고, 채널·BOS선·박스·피보나치를 직접 그려 볼 수 있어요.',
+  },
+  {
     icon: <Group sx={{ fontSize: 40, color: '#9c27b0' }} />,
     title: '팀·그룹 스케줄',
     desc: '팀·가족·모임별 그룹을 만들거나 초대 코드로 참여해 일정을 색깔별로 나누어 공유합니다.',
@@ -191,6 +196,23 @@ function LandingPage() {
               sx={{ color: 'white', borderColor: 'white', borderRadius: 3, px: 4, '&:hover': { borderColor: 'grey.300' } }}
             >
               로그인
+            </Button>
+            <Button
+              component={Link}
+              to="/chart-tool"
+              variant="outlined"
+              size="large"
+              endIcon={<ShowChart />}
+              sx={{
+                color: 'white',
+                borderColor: 'rgba(255,255,255,0.85)',
+                borderRadius: 3,
+                px: 4,
+                fontWeight: 700,
+                '&:hover': { borderColor: 'white', bgcolor: 'rgba(255,255,255,0.12)' },
+              }}
+            >
+              차트 분석 툴
             </Button>
             <Button
               component={Link}

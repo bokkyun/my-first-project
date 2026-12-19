@@ -1,0 +1,485 @@
+/**
+ * 프라이스 액션 자동 분석 (BOS · 추세 채널 · 되돌림 진입 구간 · 피보나치 목표가)
+ *
+ * 입력: 일봉 OHLCV 배열 [{ date, open, high, low, close, volume }]
+ * 출력: 차트에 그릴 좌표(봉 인덱스 / 가격)와 요약 패널용 수치
+ */
+
+export const FIB_LEVELS = [0, 0.786, 1, 1.272, 1.414];
+export const FIB_TARGET_FROM = 1.272;
+export const FIB_TARGET_TO = 1.414;
+
+function clamp(value, lo, hi) {
+  return Math.min(hi, Math.max(lo, value));
+}
+
+/** 네이버 일봉 배열([YYYYMMDD, 시, 고, 저, 종, 거래량])을 공통 객체로 변환 */
+export function toCandle(row) {
+  if (Array.isArray(row)) {
+    const raw = String(row[0] ?? '');
+    const date = raw.length === 8 ? `${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}` : raw;
+    return {
+      date,
+      open: Number(row[1]),
+      high: Number(row[2]),
+      low: Number(row[3]),
+      close: Number(row[4]),
+      volume: Number(row[5]) || 0,
+    };
+  }
+  return {
+    date: String(row?.date ?? ''),
+    open: Number(row?.open),
+    high: Number(row?.high),
+    low: Number(row?.low),
+    close: Number(row?.close),
+    volume: Number(row?.volume) || 0,
+  };
+}
+
+export function isValidCandle(c) {
+  return c
+    && Number.isFinite(c.open) && Number.isFinite(c.high)
+    && Number.isFinite(c.low) && Number.isFinite(c.close)
+    && c.high >= c.low && c.close > 0;
+}
+
+/** ATR(14) 배열 */
+function computeAtr(candles, period = 14) {
+  const n = candles.length;
+  const tr = new Array(n);
+  for (let i = 0; i < n; i += 1) {
+    const c = candles[i];
+    const prevClose = i > 0 ? candles[i - 1].close : c.open;
+    tr[i] = Math.max(c.high - c.low, Math.abs(c.high - prevClose), Math.abs(c.low - prevClose));
+  }
+  const out = new Array(n);
+  let atr = 0;
+  for (let i = 0; i < n; i += 1) {
+    if (i < period) {
+      atr += tr[i];
+      out[i] = atr / (i + 1);
+    } else {
+      atr = (atr * (period - 1) + tr[i]) / period;
+      out[i] = atr;
+    }
+  }
+  return out;
+}
+
+/** 중앙값 ATR 비율(변동성) */
+function medianAtrRatio(candles, atr) {
+  const n = candles.length;
+  const from = Math.max(0, n - 120);
+  const ratios = [];
+  for (let i = from; i < n; i += 1) {
+    if (candles[i].close > 0) ratios.push(atr[i] / candles[i].close);
+  }
+  if (ratios.length === 0) return 0.02;
+  ratios.sort((a, b) => a - b);
+  return ratios[Math.floor(ratios.length / 2)];
+}
+
+/**
+ * 스윙 고점/저점(Pivot High/Low) 탐지
+ * 좌우 k봉 중 가장 높은/낮은 지점을 고르고, 같은 종류가 연달아 나오면 더 극단적인 쪽만 남깁니다.
+ * 너무 작은 움직임(변동성 대비)은 걸러 추세 구조만 남깁니다.
+ */
+function detectPivots(candles, atr, k = 3) {
+  const n = candles.length;
+  if (n < 2 * k + 3) return [];
+  const minMove = clamp(medianAtrRatio(candles, atr) * 1.25, 0.02, 0.06);
+
+  const raw = [];
+  for (let i = k; i < n - k; i += 1) {
+    const c = candles[i];
+    let isHigh = true;
+    let isLow = true;
+    for (let j = i - k; j <= i + k; j += 1) {
+      if (j === i) continue;
+      const o = candles[j];
+      if (j < i) {
+        if (o.high > c.high) isHigh = false;
+        if (o.low < c.low) isLow = false;
+      } else {
+        // 같은 가격이 뒤에 또 나오면 뒤쪽 봉을 pivot으로 잡도록 엄격 비교
+        if (o.high >= c.high) isHigh = false;
+        if (o.low <= c.low) isLow = false;
+      }
+    }
+    if (isHigh) raw.push({ index: i, price: c.high, type: 'high' });
+    if (isLow) raw.push({ index: i, price: c.low, type: 'low' });
+  }
+  raw.sort((a, b) => a.index - b.index);
+
+  const pivots = [];
+  for (const p of raw) {
+    const last = pivots[pivots.length - 1];
+    if (!last) {
+      pivots.push({ ...p });
+      continue;
+    }
+    if (last.type === p.type) {
+      const moreExtreme = p.type === 'high' ? p.price > last.price : p.price < last.price;
+      if (moreExtreme) pivots[pivots.length - 1] = { ...p };
+      continue;
+    }
+    const move = Math.abs(p.price - last.price) / Math.max(last.price, 1);
+    if (move < minMove) continue;
+    pivots.push({ ...p });
+  }
+  return pivots;
+}
+
+function lastTwo(pivots, type) {
+  const list = pivots.filter((p) => p.type === type);
+  if (list.length < 2) return null;
+  return [list[list.length - 2], list[list.length - 1]];
+}
+
+/**
+ * 추세 채널
+ * - 상승 추세: 최근 두 스윙 저점을 잇는 기울기로 하단선을 긋고, 그 구간 고가의 최대 이격만큼 위에 평행 상단선
+ * - 하락 추세: 최근 두 스윙 고점을 잇는 기울기로 상단선을 긋고, 저가의 최소 이격만큼 아래에 평행 하단선
+ * - 추세가 불분명하면 최근 종가 선형회귀 채널
+ */
+function buildChannel(candles, pivots, trend) {
+  const n = candles.length;
+  if (n < 12) return null;
+
+  const make = (anchorIndex, anchorPrice, slope, fromIndex) => {
+    const baseAt = (i) => anchorPrice + slope * (i - anchorIndex);
+    let upperOffset = -Infinity;
+    let lowerOffset = Infinity;
+    for (let i = fromIndex; i < n; i += 1) {
+      const c = candles[i];
+      upperOffset = Math.max(upperOffset, c.high - baseAt(i));
+      lowerOffset = Math.min(lowerOffset, c.low - baseAt(i));
+    }
+    if (!Number.isFinite(upperOffset) || !Number.isFinite(lowerOffset)) return null;
+    const width = upperOffset - lowerOffset;
+    if (width <= 0) return null;
+    return {
+      anchorIndex,
+      anchorPrice,
+      slope,
+      upperOffset,
+      lowerOffset,
+      startIndex: fromIndex,
+      endIndex: n - 1,
+      baseAt,
+      lowerAt: (i) => baseAt(i) + lowerOffset,
+      midAt: (i) => baseAt(i) + (lowerOffset + upperOffset) / 2,
+      upperAt: (i) => baseAt(i) + upperOffset,
+      kind: 'pivot',
+    };
+  };
+
+  if (trend === 'up') {
+    const lows = lastTwo(pivots, 'low');
+    if (lows) {
+      const [l1, l2] = lows;
+      if (l2.price > l1.price && l2.index > l1.index && l1.index >= n - 1 - 130) {
+        const slope = (l2.price - l1.price) / (l2.index - l1.index);
+        const ch = make(l1.index, l1.price, slope, l1.index);
+        if (ch && ch.upperOffset - ch.lowerOffset < ch.upperAt(n - 1) * 0.9) return ch;
+      }
+    }
+  }
+  if (trend === 'down') {
+    const highs = lastTwo(pivots, 'high');
+    if (highs) {
+      const [h1, h2] = highs;
+      if (h2.price < h1.price && h2.index > h1.index && h1.index >= n - 1 - 130) {
+        const slope = (h2.price - h1.price) / (h2.index - h1.index);
+        const ch = make(h1.index, h1.price, slope, h1.index);
+        if (ch && ch.upperOffset - ch.lowerOffset < ch.upperAt(n - 1) * 0.9) return ch;
+      }
+    }
+  }
+
+  // 선형회귀 채널
+  const from = Math.max(0, n - 70);
+  const count = n - from;
+  let sx = 0;
+  let sy = 0;
+  let sxx = 0;
+  let sxy = 0;
+  for (let i = from; i < n; i += 1) {
+    const x = i - from;
+    const y = candles[i].close;
+    sx += x;
+    sy += y;
+    sxx += x * x;
+    sxy += x * y;
+  }
+  const denom = count * sxx - sx * sx;
+  if (!denom) return null;
+  const slope = (count * sxy - sx * sy) / denom;
+  const intercept = (sy - slope * sx) / count;
+  const midX = (count - 1) / 2;
+  const anchorIndex = from + midX;
+  const anchorPrice = intercept + slope * midX;
+  const ch = make(anchorIndex, anchorPrice, slope, from);
+  if (ch) ch.kind = 'regression';
+  return ch;
+}
+
+/**
+ * BOS (Break of Structure): 스윙 고점을 종가로 돌파한 가장 최근 사건
+ * 돌파한 스윙 고점이 없으면 아직 안 깨진 최근 스윙 고점을 '대기 저항'으로 돌려줍니다.
+ */
+function detectBos(candles, pivots) {
+  const n = candles.length;
+  const confirmBars = 3;
+  const events = [];
+  for (const p of pivots) {
+    if (p.type !== 'high') continue;
+    for (let b = p.index + confirmBars; b < n; b += 1) {
+      if (candles[b].close > p.price) {
+        events.push({ level: p.price, pivotIndex: p.index, breakIndex: b });
+        break;
+      }
+    }
+  }
+  if (events.length > 0) {
+    events.sort((a, b) => (b.breakIndex - a.breakIndex) || (b.pivotIndex - a.pivotIndex));
+    const best = events[0];
+    const recentEnough = best.breakIndex >= n - 1 - 45;
+    const stillHolding = candles[n - 1].close >= best.level * 0.995;
+    if (recentEnough && stillHolding) {
+      return { ...best, broken: true };
+    }
+  }
+  // 아직 돌파되지 않은 최근 스윙 고점 (현재가 위)
+  const lastClose = candles[n - 1].close;
+  const highs = pivots.filter((p) => p.type === 'high');
+  let pending = null;
+  for (let i = highs.length - 1; i >= 0; i -= 1) {
+    if (highs[i].price > lastClose && highs[i].index < n - confirmBars) {
+      pending = highs[i];
+      break;
+    }
+  }
+  if (!pending && highs.length > 0) pending = highs[highs.length - 1];
+  if (!pending) return null;
+  return { level: pending.price, pivotIndex: pending.index, breakIndex: null, broken: false };
+}
+
+function argMax(arr, from, to, key) {
+  let idx = from;
+  for (let i = from + 1; i <= to; i += 1) {
+    if (arr[i][key] > arr[idx][key]) idx = i;
+  }
+  return idx;
+}
+
+function argMin(arr, from, to, key) {
+  let idx = from;
+  for (let i = from + 1; i <= to; i += 1) {
+    if (arr[i][key] < arr[idx][key]) idx = i;
+  }
+  return idx;
+}
+
+/** 피보나치 수평선 (저점 = 0, 고점 = 1) */
+function buildFib(candles, lowIndex, highIndex) {
+  const n = candles.length;
+  let li = clamp(lowIndex, 0, n - 1);
+  let hi = clamp(highIndex, 0, n - 1);
+  let low = candles[li].low;
+  let high = candles[hi].high;
+  if (!(high > low)) {
+    // 전체 구간에서 가장 큰 상승 폭(최저점 이후 최고점)으로 대체
+    li = argMin(candles, 0, n - 1, 'low');
+    hi = argMax(candles, li, n - 1, 'high');
+    low = candles[li].low;
+    high = candles[hi].high;
+  }
+  if (!(high > low)) return null;
+  const range = high - low;
+  const levels = FIB_LEVELS.map((ratio) => ({
+    ratio,
+    price: low + ratio * range,
+    isTarget: ratio >= FIB_TARGET_FROM - 1e-9,
+  }));
+  return {
+    low,
+    high,
+    lowIndex: li,
+    highIndex: hi,
+    startIndex: Math.min(li, hi),
+    levels,
+    target1: low + FIB_TARGET_FROM * range,
+    target2: low + FIB_TARGET_TO * range,
+  };
+}
+
+function roundPrice(price) {
+  if (!Number.isFinite(price)) return price;
+  if (price >= 100000) return Math.round(price / 10) * 10;
+  if (price >= 1000) return Math.round(price);
+  return Math.round(price * 10) / 10;
+}
+
+/**
+ * 전체 자동 분석
+ */
+export function analyzePriceAction(candles) {
+  const list = (candles || []).filter(isValidCandle);
+  const n = list.length;
+  if (n < 20) return null;
+
+  const atr = computeAtr(list, 14);
+  const lastAtr = atr[n - 1];
+  const currentPrice = list[n - 1].close;
+  const pivots = detectPivots(list, atr, 3);
+
+  const highs = pivots.filter((p) => p.type === 'high');
+  const lows = pivots.filter((p) => p.type === 'low');
+  let trend = 'range';
+  if (highs.length >= 2 && lows.length >= 2) {
+    const [h1, h2] = highs.slice(-2);
+    const [l1, l2] = lows.slice(-2);
+    if (h2.price > h1.price && l2.price > l1.price) trend = 'up';
+    else if (h2.price < h1.price && l2.price < l1.price) trend = 'down';
+  } else if (highs.length >= 1 && lows.length >= 1) {
+    const lastLow = lows[lows.length - 1];
+    const lastHigh = highs[highs.length - 1];
+    if (lastHigh.index > lastLow.index && currentPrice > lastHigh.price) trend = 'up';
+    else if (lastLow.index > lastHigh.index && currentPrice < lastLow.price) trend = 'down';
+  }
+  const trendLabel = trend === 'up' ? '상승 추세' : trend === 'down' ? '하락 추세' : '박스권';
+
+  const channel = buildChannel(list, pivots, trend);
+  const bos = detectBos(list, pivots);
+
+  // ── BOS 이후 임펄스 구간(저점 → 고점)으로 피보나치 계산 ──
+  let legLowIndex = null;
+  let legHighIndex = null;
+  if (bos && bos.broken) {
+    // 돌파 직전의 마지막 스윙 저점 (없으면 이전 스윙 고점 ~ 돌파 봉 사이 최저점)
+    const lowsBefore = lows.filter((p) => p.index < bos.breakIndex);
+    if (lowsBefore.length > 0 && lowsBefore[lowsBefore.length - 1].index < bos.breakIndex) {
+      legLowIndex = lowsBefore[lowsBefore.length - 1].index;
+    } else {
+      const from = Math.max(0, Math.min(bos.pivotIndex, bos.breakIndex - 1));
+      legLowIndex = argMin(list, from, Math.max(from, bos.breakIndex - 1), 'low');
+    }
+    legHighIndex = argMax(list, bos.breakIndex, n - 1, 'high');
+  } else {
+    // BOS가 없으면 최근 스윙 저점 → 이후 최고점
+    const lowsBefore = lows.filter((p) => p.index < n - 1);
+    if (lowsBefore.length > 0) {
+      legLowIndex = lowsBefore[lowsBefore.length - 1].index;
+      legHighIndex = argMax(list, legLowIndex, n - 1, 'high');
+    } else {
+      legLowIndex = argMin(list, 0, n - 1, 'low');
+      legHighIndex = argMax(list, legLowIndex, n - 1, 'high');
+    }
+  }
+  let fib = buildFib(list, legLowIndex, legHighIndex);
+  if (fib && fib.high >= n - 1 && fib.highIndex === n - 1) {
+    // 마지막 봉 고점을 아직 확정하지 않은 경우 그대로 사용 (의미 있는 최신 고점)
+  }
+
+  // ── Entry Long (돌파 직전 눌림/오더블록 구간) ──
+  let entry = null;
+  if (bos && bos.broken) {
+    const pbFrom = clamp(bos.pivotIndex, 0, n - 1);
+    const pbTo = Math.max(pbFrom, bos.breakIndex - 1);
+    const lowIdx = argMin(list, pbFrom, pbTo, 'low');
+    const zoneLow = list[lowIdx].low;
+    // 눌림 저점 직후 2~3봉(베이스)의 몸통(시가/종가 중 큰 값)을 기준으로 박스 상단을 잡음
+    const baseTo = Math.min(bos.breakIndex - 1, lowIdx + 2);
+    let baseTop = -Infinity;
+    for (let i = lowIdx; i <= baseTo; i += 1) {
+      baseTop = Math.max(baseTop, Math.max(list[i].open, list[i].close));
+    }
+    let zoneHigh = Math.min(bos.level, baseTop);
+    if (!Number.isFinite(zoneHigh) || zoneHigh <= zoneLow) {
+      zoneHigh = Math.min(bos.level, zoneLow + Math.max(lastAtr, (bos.level - zoneLow) * 0.5));
+    }
+    if (zoneHigh <= zoneLow) zoneHigh = zoneLow + Math.max(lastAtr * 0.5, zoneLow * 0.01);
+    entry = {
+      low: zoneLow,
+      high: zoneHigh,
+      startIndex: Math.max(0, lowIdx - 1),
+      endIndex: n - 1,
+      lowIndex: lowIdx,
+      label: 'Entry Long',
+    };
+  } else if (fib) {
+    // BOS 대기 중이라도 최근 눌림 저점 부근을 참고 구간으로 보여줌
+    const lowIdx = fib.lowIndex;
+    const zoneLow = list[lowIdx].low;
+    const baseTo = Math.min(n - 1, lowIdx + 2);
+    let baseTop = -Infinity;
+    for (let i = lowIdx; i <= baseTo; i += 1) {
+      baseTop = Math.max(baseTop, Math.max(list[i].open, list[i].close));
+    }
+    const zoneHigh = Math.max(
+      zoneLow + Math.min(lastAtr, zoneLow * 0.03),
+      Math.min(baseTop, zoneLow + Math.max(lastAtr * 2.2, (fib.high - fib.low) * 0.45)),
+    );
+    entry = {
+      low: zoneLow,
+      high: zoneHigh,
+      startIndex: Math.max(0, lowIdx - 1),
+      endIndex: n - 1,
+      lowIndex: lowIdx,
+      label: 'Entry Long',
+    };
+  }
+
+  // ── 손절가 · 목표가 · 손익비 ──
+  let stop = null;
+  let riskReward = null;
+  if (entry) {
+    stop = roundPrice(entry.low - lastAtr * 0.5);
+    if (fib) {
+      const entryMid = (entry.low + entry.high) / 2;
+      const risk = entryMid - stop;
+      const reward1 = fib.target1 - entryMid;
+      const reward2 = fib.target2 - entryMid;
+      riskReward = {
+        entry: roundPrice(entryMid),
+        stop,
+        risk: roundPrice(risk),
+        target1: roundPrice(fib.target1),
+        target2: roundPrice(fib.target2),
+        reward1: roundPrice(reward1),
+        reward2: roundPrice(reward2),
+        ratio1: risk > 0 ? reward1 / risk : null,
+        ratio2: risk > 0 ? reward2 / risk : null,
+      };
+    }
+  }
+
+  return {
+    trend,
+    trendLabel,
+    pivots,
+    atr: lastAtr,
+    currentPrice,
+    lastDate: list[n - 1].date,
+    channel,
+    bos,
+    entry,
+    fib,
+    stop,
+    riskReward,
+  };
+}
+
+export function formatWon(value) {
+  if (!Number.isFinite(value)) return '-';
+  const abs = Math.abs(value);
+  const digits = abs >= 1000 ? 0 : abs >= 100 ? 1 : 2;
+  return `${Number(value).toLocaleString('ko-KR', { maximumFractionDigits: digits })}원`;
+}
+
+export function formatRatio(value) {
+  if (!Number.isFinite(value)) return '-';
+  return `${value.toFixed(2)} : 1`;
+}
