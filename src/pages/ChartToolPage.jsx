@@ -699,8 +699,8 @@ function ChartToolPage() {
                         label="상단 돌파 기준선"
                         value={formatWon(analysis.bullFlag.breakoutPrice)}
                         sub={analysis.bullFlag.status === 'breakout'
-                          ? '최근 종가가 수렴 상단선을 돌파했습니다'
-                          : `종가가 이 선 위로 마감하면 돌파 · 목표 ${formatWon(analysis.bullFlag.targetPrice)}`}
+                          ? '최근 종가가 수렴 상단선을 돌파'
+                          : '종가가 이 선 위로 마감하면 돌파'}
                         color="#0e7490"
                       />
                       <StatRow

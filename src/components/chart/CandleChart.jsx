@@ -731,11 +731,11 @@ function CandleChart({
         drawPill(plotRight - 4, yAt(stop) + 11, `손절 ${fmtPrice(stop)}`, 'rgba(248, 113, 113, 0.95)', '#450a0a', 'right', `700 10px ${FONT_FAMILY}`);
       }
       if (bullFlag?.upperLine?.length === 2) {
-        const u1 = bullFlag.upperLine[1];
         const isBreakout = bullFlag.status === 'breakout';
+        // 패턴 선·캔들을 가리지 않도록 플롯 오른쪽 위 모서리에 배지를 둡니다(기존 라벨과 겹치면 drawPillClear가 비켜 놓음).
         drawPillClear(
           plotRight - 4,
-          yAt(u1.price) - 13,
+          plotTop + 13,
           isBreakout ? '🚩 Bull Flag 돌파' : '🚩 Bull Flag 수렴',
           isBreakout ? '#0891b2' : 'rgba(14, 116, 144, 0.94)',
           '#fff',
