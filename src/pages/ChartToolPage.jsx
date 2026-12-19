@@ -27,6 +27,7 @@ import CandleChart from '../components/chart/CandleChart';
 import PublicFooter from '../components/common/PublicFooter';
 import {
   analyzePriceAction,
+  evaluateEntryLong,
   formatRatio,
   formatWon,
 } from '../utils/priceAction';
@@ -58,6 +59,10 @@ const TREND_META = {
   down: { label: '하락 추세', color: '#3b82f6' },
   range: { label: '박스권', color: '#64748b' },
 };
+
+// 빠른 선택 칩의 🎯 배지: 차트 툴 기본 기간(120봉)과 같은 기준으로 백그라운드 분석
+const ENTRY_CHIP_LOOKBACK = 120;
+const ENTRY_CHIP_CONCURRENCY = 4;
 
 const LEGEND_ITEMS = [
   { color: '#3b82f6', label: '추세 채널 (상단·중심·하단)' },
@@ -115,13 +120,15 @@ function ChartToolPage() {
   const error = loading ? null : loadState.error;
 
   const [signalInfo, setSignalInfo] = useState({ date: null, stocks: [] });
+  const [entryMap, setEntryMap] = useState({}); // code → { inEntryZone, qualifies, rr1, ... }
+  const [entryFilter, setEntryFilter] = useState(false);
   const [notice, setNotice] = useState('');
   const drawingIdRef = useRef(1);
 
   // 최근 거래일 KIS 시그널 상위 종목 (빠른 선택 칩에 추가)
   useEffect(() => {
     let active = true;
-    fetchLatestSignalStocks(8)
+    fetchLatestSignalStocks(15)
       .then((info) => {
         if (active) setSignalInfo(info || { date: null, stocks: [] });
       })
@@ -132,6 +139,52 @@ function ChartToolPage() {
       active = false;
     };
   }, []);
+
+  // 빠른 선택 칩 전체 코드 (대표 종목 + 최근 KIS 시그널 종목)
+  const chipCodes = useMemo(() => {
+    const codes = [];
+    for (const s of FEATURED_STOCKS) codes.push(s.code);
+    for (const s of signalInfo.stocks || []) {
+      if (s.code && !codes.includes(s.code)) codes.push(s.code);
+    }
+    return codes;
+  }, [signalInfo]);
+
+  // 백그라운드에서 /api/chart 를 병렬 호출해 현재가가 Entry Long 박스 안인지 판별 → 🎯 배지/필터 갱신
+  useEffect(() => {
+    let active = true;
+    const codes = chipCodes;
+    if (codes.length === 0) return undefined;
+    let cursor = 0;
+
+    const runOne = async (code) => {
+      let ev = { hasEntry: false, inEntryZone: false, qualifies: false, rr1: null, rr2: null };
+      try {
+        const res = await fetchDailyCandles(code);
+        const candles = (res?.candles || []).slice(-ENTRY_CHIP_LOOKBACK);
+        const analysis = candles.length >= 20 ? analyzePriceAction(candles) : null;
+        ev = evaluateEntryLong(analysis);
+      } catch {
+        /* 개별 종목 실패는 배지 없음으로 두고 계속 */
+      }
+      if (active) setEntryMap((prev) => ({ ...prev, [code]: ev }));
+    };
+
+    const worker = async () => {
+      while (cursor < codes.length && active) {
+        const code = codes[cursor];
+        cursor += 1;
+        await runOne(code);
+      }
+    };
+
+    Promise.all(
+      Array.from({ length: Math.min(ENTRY_CHIP_CONCURRENCY, codes.length) }, () => worker()),
+    );
+    return () => {
+      active = false;
+    };
+  }, [chipCodes]);
 
   // 종목 변경 → 일봉 다시 불러오기 (불러오는 중 여부는 loadState.code 와 stock.code 비교로 판단)
   useEffect(() => {
@@ -221,8 +274,22 @@ function ChartToolPage() {
     for (const s of signalInfo.stocks || []) {
       if (!list.some((x) => x.code === s.code)) list.push({ ...s, featured: false });
     }
-    return list;
-  }, [signalInfo]);
+    return list.map((s) => ({ ...s, entry: entryMap[s.code] || null }));
+  }, [signalInfo, entryMap]);
+
+  const entryChipCount = useMemo(
+    () => quickChips.filter((s) => s.entry?.inEntryZone).length,
+    [quickChips],
+  );
+  const visibleChips = entryFilter
+    ? quickChips.filter((s) => s.entry?.inEntryZone)
+    : quickChips;
+  const entryProgress = useMemo(() => {
+    const total = chipCodes.length;
+    const done = chipCodes.filter((c) => entryMap[c]).length;
+    return { done, total };
+  }, [chipCodes, entryMap]);
+  const entryProgressing = entryProgress.total > 0 && entryProgress.done < entryProgress.total;
 
   const lastCandle = visibleCandles.length > 0 ? visibleCandles[visibleCandles.length - 1] : null;
   const prevCandle = visibleCandles.length > 1 ? visibleCandles[visibleCandles.length - 2] : null;
@@ -235,6 +302,7 @@ function ChartToolPage() {
 
   const trendMeta = TREND_META[analysis?.trend] || TREND_META.range;
   const rr = analysis?.riskReward || null;
+  const entryEval = useMemo(() => evaluateEntryLong(analysis), [analysis]);
   const activeTool = TOOLS.find((t) => t.key === tool) || TOOLS[0];
 
   const signalDateLabel = signalInfo.date ? signalInfo.date.slice(5).replace('-', '/') : '';
@@ -339,24 +407,53 @@ function ChartToolPage() {
                 <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0, fontWeight: 700, mr: 0.25 }}>
                   빠른 선택
                 </Typography>
-                {quickChips.map((s) => {
+                <Chip
+                  label={`🎯 Entry Long 구간만${entryChipCount ? ` ${entryChipCount}` : ''}`}
+                  size="small"
+                  onClick={() => setEntryFilter((v) => !v)}
+                  aria-pressed={entryFilter}
+                  variant={entryFilter ? 'filled' : 'outlined'}
+                  sx={{
+                    flexShrink: 0,
+                    fontWeight: 800,
+                    ...(entryFilter
+                      ? { bgcolor: '#7e22ce', color: '#fff', borderColor: '#7e22ce', '&:hover': { bgcolor: '#6b21a8' } }
+                      : { borderColor: '#c084fc', color: '#7e22ce', bgcolor: '#faf5ff', '&:hover': { bgcolor: '#f3e8ff' } }),
+                  }}
+                />
+                {visibleChips.map((s) => {
                   const selected = s.code === stock.code;
+                  const inEntry = Boolean(s.entry?.inEntryZone);
+                  const label = `${inEntry ? '🎯 ' : ''}${s.name}${s.signalCount ? ` ${s.signalCount}` : ''}`;
                   return (
                     <Chip
                       key={s.code}
-                      label={s.signalCount ? `${s.name} ${s.signalCount}` : s.name}
+                      label={label}
                       size="small"
                       onClick={() => selectStock(s)}
                       color={selected ? 'primary' : 'default'}
                       variant={selected ? 'filled' : 'outlined'}
-                      sx={{ flexShrink: 0, fontWeight: selected ? 800 : 600 }}
+                      title={inEntry ? '현재가가 Entry Long 진입 구간 안' : undefined}
+                      sx={{
+                        flexShrink: 0,
+                        fontWeight: selected || inEntry ? 800 : 600,
+                        ...(inEntry && !selected
+                          ? { borderColor: '#c084fc', color: '#7e22ce', bgcolor: '#faf5ff', '&:hover': { bgcolor: '#f3e8ff' } }
+                          : {}),
+                      }}
                     />
                   );
                 })}
+                {entryFilter && visibleChips.length === 0 ? (
+                  <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0, fontWeight: 600 }}>
+                    {entryProgressing ? '진입 구간 확인 중…' : '지금은 Entry Long 구간에 있는 종목이 없어요'}
+                  </Typography>
+                ) : null}
               </Box>
               {signalDateLabel ? (
                 <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.25 }}>
-                  숫자는 {signalDateLabel} KIS 매수 시그널 개수예요.
+                  숫자는 {signalDateLabel} KIS 매수 시그널 개수 · 🎯 = 현재가가 Entry Long 진입 구간 안
+                  {entryProgressing ? ` (확인 중 ${entryProgress.done}/${entryProgress.total})` : ''}
                 </Typography>
               ) : null}
             </Grid>
@@ -526,7 +623,14 @@ function ChartToolPage() {
                   자동 분석 요약
                 </Typography>
                 {analysis ? (
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                    {entryEval.inEntryZone ? (
+                      <Chip
+                        size="small"
+                        label="🎯 Entry Long 구간 안"
+                        sx={{ bgcolor: '#f3e8ff', color: '#7e22ce', fontWeight: 800 }}
+                      />
+                    ) : null}
                     <Chip
                       size="small"
                       icon={analysis.trend === 'up' ? <TrendingUpIcon sx={{ fontSize: 15 }} /> : analysis.trend === 'down' ? <TrendingDownIcon sx={{ fontSize: 15 }} /> : undefined}
@@ -569,7 +673,9 @@ function ChartToolPage() {
                     <StatRow
                       label="진입 구간 (Entry Long)"
                       value={`${formatWon(analysis.entry.low)} ~ ${formatWon(analysis.entry.high)}`}
-                      sub="돌파 직전 눌림목·오더블록 구간"
+                      sub={entryEval.inEntryZone
+                        ? `🎯 현재가가 진입 구간 안${entryEval.rr1 != null ? ` · 손익비 1 : ${entryEval.rr1.toFixed(2)}` : ''}${entryEval.qualifies ? ' (알림 기준 충족)' : ''}`
+                        : `돌파 직전 눌림목·오더블록 구간 · 현재가는 구간 밖${entryEval.rr1 != null ? ` (손익비 1 : ${entryEval.rr1.toFixed(2)})` : ''}`}
                       color="#7e22ce"
                     />
                   ) : null}

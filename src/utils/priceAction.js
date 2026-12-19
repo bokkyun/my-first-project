@@ -483,3 +483,36 @@ export function formatRatio(value) {
   if (!Number.isFinite(value)) return '-';
   return `${value.toFixed(2)} : 1`;
 }
+
+// ── Entry Long(되돌림 진입 구간) 판정 — KIS 스캐너 price_action.py 와 같은 기준 ──
+export const ENTRY_ZONE_TOLERANCE = 0.01; // 박스 상·하단 ±1% 완충
+export const ENTRY_MIN_RR1 = 1.5; // 1차 목표(1.272) 기준 최소 손익비
+
+/**
+ * 현재가가 Entry Long 박스 안(±1%)인지, 손익비(rr1)까지 1.5 이상인지 판정.
+ * 반환: { inEntryZone, qualifies, rr1, rr2, hasEntry }
+ */
+export function evaluateEntryLong(analysis, { tolerance = ENTRY_ZONE_TOLERANCE, minRr1 = ENTRY_MIN_RR1 } = {}) {
+  const entry = analysis?.entry;
+  const out = {
+    hasEntry: Boolean(entry),
+    inEntryZone: false,
+    qualifies: false,
+    rr1: null,
+    rr2: null,
+  };
+  if (!entry) return out;
+  const price = analysis.currentPrice;
+  const rr = analysis.riskReward || null;
+  const rr1 = Number.isFinite(rr?.ratio1) ? rr.ratio1 : null;
+  const rr2 = Number.isFinite(rr?.ratio2) ? rr.ratio2 : null;
+  out.rr1 = rr1;
+  out.rr2 = rr2;
+  const inZone = Number.isFinite(price)
+    && Number.isFinite(entry.low) && Number.isFinite(entry.high)
+    && price >= entry.low * (1 - tolerance)
+    && price <= entry.high * (1 + tolerance);
+  out.inEntryZone = Boolean(inZone);
+  out.qualifies = Boolean(inZone && rr1 != null && rr1 >= minRr1);
+  return out;
+}
