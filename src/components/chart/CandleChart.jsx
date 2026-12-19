@@ -24,6 +24,9 @@ const COLORS = {
   entryFill: 'rgba(168, 85, 247, 0.16)',
   target: '#34d399',
   targetFill: 'rgba(52, 211, 153, 0.10)',
+  bullFlagUpper: '#22d3ee',
+  bullFlagLower: '#fb923c',
+  bullFlagFill: 'rgba(34, 211, 238, 0.12)',
   fib: {
     0: '#94a3b8',
     0.786: '#22d3ee',
@@ -183,7 +186,12 @@ function CandleChart({
       include(c.high);
     }
     if (showAuto && analysis) {
-      const { channel, bos, entry, fib, stop } = analysis;
+      const { channel, bos, entry, fib, stop, bullFlag } = analysis;
+      if (bullFlag) {
+        for (const pt of bullFlag.upperLine || []) include(pt.price);
+        for (const pt of bullFlag.lowerLine || []) include(pt.price);
+        include(bullFlag.breakoutPrice);
+      }
       if (channel) {
         for (const i of [channel.startIndex, count - 1 + RIGHT_MARGIN_BARS]) {
           include(channel.lowerAt(i));
@@ -316,6 +324,7 @@ function CandleChart({
     ctx.textAlign = 'left';
     ctx.fillText('거래량', plotLeft + 4, volTop + 7);
 
+    const pillBoxes = [];
     const drawPill = (x, y, text, bg, fg = '#fff', align = 'left', font = `700 10px ${FONT_FAMILY}`) => {
       ctx.font = font;
       const w = ctx.measureText(text).width + 12;
@@ -331,7 +340,39 @@ function CandleChart({
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillText(text, left + 6, top + h / 2 + 0.5);
-      return { left, top, w, h };
+      const box = { left, top, w, h };
+      pillBoxes.push(box);
+      return box;
+    };
+
+    const pillOverlaps = (left, top, w, h) => pillBoxes.some((b) => (
+      left < b.left + b.w + 4 && left + w + 4 > b.left && top < b.top + b.h + 3 && top + h + 3 > b.top
+    ));
+
+    // 기존 라벨(BOS·Entry Long·손절)과 겹치지 않는 자리를 찾아 배지를 그림
+    const drawPillClear = (x, y, text, bg, fg = '#fff', align = 'left', font = `700 10px ${FONT_FAMILY}`) => {
+      ctx.font = font;
+      const w = ctx.measureText(text).width + 12;
+      const h = 16;
+      const baseLeft = clamp(align === 'right' ? x - w : x, plotLeft + 2, plotRight - w - 2);
+      const baseTop = clamp(y - h / 2, plotTop + 1, plotBottom - h - 1);
+      const step = h + 4;
+      for (let attempt = 0; attempt < 12; attempt += 1) {
+        const shift = attempt === 0 ? 0 : (attempt % 2 === 1 ? 1 : -1) * Math.ceil(attempt / 2) * step;
+        const top = baseTop + shift;
+        if (top < plotTop + 1 || top + h > plotBottom - 1) continue;
+        if (!pillOverlaps(baseLeft, top, w, h)) {
+          return drawPill(baseLeft + w, top + h / 2, text, bg, fg, 'right', font);
+        }
+      }
+      for (let k = 1; k <= 6; k += 1) {
+        const left = baseLeft - k * (w + 6);
+        if (left < plotLeft + 2) break;
+        if (!pillOverlaps(left, baseTop, w, h)) {
+          return drawPill(left + w, baseTop + h / 2, text, bg, fg, 'right', font);
+        }
+      }
+      return drawPill(x, y, text, bg, fg, align, font);
     };
 
     const drawHLine = (fromIndex, price, color, { dash = [], width = 1.2, toRight = true } = {}) => {
@@ -350,9 +391,9 @@ function CandleChart({
 
     const rightEdgeIndex = count - 1 + RIGHT_MARGIN_BARS;
 
-    // ── 자동 분석: 아래 레이어 (채널·피보나치·진입박스) ──
+    // ── 자동 분석: 아래 레이어 (채널·피보나치·진입박스·Bull Flag) ──
     if (showAuto && analysis) {
-      const { channel, fib, entry } = analysis;
+      const { channel, fib, entry, bullFlag } = analysis;
       if (channel) {
         const x1 = clamp(xAt(Math.max(0, channel.startIndex)), plotLeft, plotRight);
         const x2 = clamp(xAt(rightEdgeIndex), plotLeft, plotRight);
@@ -428,6 +469,44 @@ function CandleChart({
         ctx.strokeStyle = COLORS.entry;
         ctx.lineWidth = 1.2;
         ctx.strokeRect(Math.round(x1) + 0.5, Math.round(Math.min(y1, y2)) + 0.5, x2 - x1, Math.max(1, Math.abs(y2 - y1)));
+        ctx.restore();
+      }
+      if (bullFlag?.upperLine?.length === 2 && bullFlag?.lowerLine?.length === 2) {
+        const [u0, u1] = bullFlag.upperLine;
+        const [l0, l1] = bullFlag.lowerLine;
+        const x0 = clamp(xAt(u0.idx), plotLeft, plotRight);
+        const x1 = clamp(xAt(u1.idx), plotLeft, plotRight);
+        const xRight = clamp(xAt(rightEdgeIndex), plotLeft, plotRight);
+        ctx.save();
+        // 수렴 구간 음영
+        ctx.fillStyle = COLORS.bullFlagFill;
+        ctx.beginPath();
+        ctx.moveTo(x0, yAt(u0.price));
+        ctx.lineTo(x1, yAt(u1.price));
+        ctx.lineTo(x1, yAt(l1.price));
+        ctx.lineTo(x0, yAt(l0.price));
+        ctx.closePath();
+        ctx.fill();
+        // 상단 저항선(시안) · 하단 지지선(주황)
+        ctx.lineWidth = 1.8;
+        ctx.strokeStyle = COLORS.bullFlagUpper;
+        ctx.beginPath();
+        ctx.moveTo(x0, yAt(u0.price));
+        ctx.lineTo(x1, yAt(u1.price));
+        ctx.stroke();
+        ctx.strokeStyle = COLORS.bullFlagLower;
+        ctx.beginPath();
+        ctx.moveTo(x0, yAt(l0.price));
+        ctx.lineTo(x1, yAt(l1.price));
+        ctx.stroke();
+        // 돌파 기준선을 오른쪽으로 연장(점선)
+        ctx.strokeStyle = 'rgba(34, 211, 238, 0.55)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.moveTo(x1, yAt(u1.price));
+        ctx.lineTo(xRight, yAt(u1.price));
+        ctx.stroke();
         ctx.restore();
       }
     }
@@ -563,9 +642,9 @@ function CandleChart({
       }
     }
 
-    // ── 자동 분석: 위 레이어 (라벨·BOS·손절) ──
+    // ── 자동 분석: 위 레이어 (라벨·BOS·손절·Bull Flag) ──
     if (showAuto && analysis) {
-      const { channel, bos, entry, fib, stop } = analysis;
+      const { channel, bos, entry, fib, stop, bullFlag } = analysis;
       if (channel) {
         ctx.font = `700 10px ${FONT_FAMILY}`;
         ctx.fillStyle = 'rgba(96, 165, 250, 0.95)';
@@ -650,6 +729,18 @@ function CandleChart({
       if (Number.isFinite(stop) && stop > priceRange.min && stop < priceRange.max) {
         drawHLine(entry ? Math.max(0, entry.startIndex) : count - 1, stop, COLORS.stop, { dash: [4, 4], width: 1.2 });
         drawPill(plotRight - 4, yAt(stop) + 11, `손절 ${fmtPrice(stop)}`, 'rgba(248, 113, 113, 0.95)', '#450a0a', 'right', `700 10px ${FONT_FAMILY}`);
+      }
+      if (bullFlag?.upperLine?.length === 2) {
+        const u1 = bullFlag.upperLine[1];
+        const isBreakout = bullFlag.status === 'breakout';
+        drawPillClear(
+          plotRight - 4,
+          yAt(u1.price) - 13,
+          isBreakout ? '🚩 Bull Flag 돌파' : '🚩 Bull Flag 수렴',
+          isBreakout ? '#0891b2' : 'rgba(14, 116, 144, 0.94)',
+          '#fff',
+          'right',
+        );
       }
     }
 

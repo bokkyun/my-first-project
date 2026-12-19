@@ -322,6 +322,178 @@ function roundPrice(price) {
   return Math.round(price * 10) / 10;
 }
 
+// ── Bull Flag / 삼각수렴(Pennant) 탐지 ──
+export const BULL_FLAG_PARAMS = {
+  POLE_MIN: 5, // 깃대 최소 봉 수
+  POLE_MAX: 25, // 깃대 최대 봉 수
+  FLAG_MIN: 5, // 깃발(수렴) 최소 봉 수
+  FLAG_MAX: 25, // 깃발(수렴) 최대 봉 수
+  MIN_GAIN_PCT: 12, // 깃대 최소 상승률(%)
+  MAX_UPPER_SLOPE_PCT: 0.2, // 봉당 상승률 상한(%): 상단 저항선은 수평~완만한 하락
+  MIN_LOWER_SLOPE_PCT: -0.5, // 봉당 하락률 하한(%): 하단 지지선은 상승~완만한 눌림
+  MAX_RETRACE: 0.5, // 깃대 상승폭 대비 최대 되돌림
+  MAX_WIDTH_RATIO: 0.5, // 깃발 폭 / 깃대 높이
+  MAX_SHRINK: 1.05, // 종료 폭 / 시작 폭 (수렴 또는 유지)
+  BREAKOUT_BUFFER: 0.002, // 돌파 판정 완충(0.2%)
+};
+
+/**
+ * Bull Flag · 삼각수렴 패턴 탐지
+ * - 깃대(Flagpole): 5~25봉 동안 저점 대비 +12% 이상 급등한 임펄스
+ * - 깃발/삼각수렴(Flag/Pennant): 그 직후 5~25봉, 고점은 완만히 낮아지거나 수평이고
+ *   저점은 높아지거나 완만히 눌리며 변동폭이 좁아지는 구간
+ * - 상태: 최근 종가가 수렴 상단선을 돌파 → 'breakout', 수렴 구간 안 → 'forming', 해당 없음 → null
+ * 반환: { status, statusLabel, poleStartIdx, poleEndIdx, poleGainPct, upperLine, lowerLine, breakoutPrice, targetPrice }
+ *   (목표가 = 돌파 기준선 + 깃대 상승폭)
+ */
+export function detectBullFlag(candles) {
+  const P = BULL_FLAG_PARAMS;
+  const list = (candles || []).filter(isValidCandle);
+  const n = list.length;
+  if (n < P.POLE_MIN + P.FLAG_MIN) return null;
+
+  const lastIdx = n - 1;
+  const lastClose = list[lastIdx].close;
+
+  /** 최소제곱 기울기 + 고가 최대 잔차(외곽 저항선) / 저가 최소 잔차(외곽 지지선) */
+  const fitEnvelope = (from, to) => {
+    const m = to - from + 1;
+    if (m < 2) return null;
+    const slopeOf = (key) => {
+      let sx = 0;
+      let sy = 0;
+      let sxx = 0;
+      let sxy = 0;
+      for (let i = from; i <= to; i += 1) {
+        const x = i - from;
+        const y = list[i][key];
+        sx += x;
+        sy += y;
+        sxx += x * x;
+        sxy += x * y;
+      }
+      const denom = m * sxx - sx * sx;
+      if (!denom) return null;
+      const slope = (m * sxy - sx * sy) / denom;
+      const intercept = (sy - slope * sx) / m;
+      return { slope, intercept };
+    };
+    const upFit = slopeOf('high');
+    const loFit = slopeOf('low');
+    if (!upFit || !loFit) return null;
+    let upOffset = -Infinity;
+    let loOffset = Infinity;
+    for (let i = from; i <= to; i += 1) {
+      upOffset = Math.max(upOffset, list[i].high - (upFit.intercept + upFit.slope * (i - from)));
+      loOffset = Math.min(loOffset, list[i].low - (loFit.intercept + loFit.slope * (i - from)));
+    }
+    return {
+      upper: { slope: upFit.slope, at: (i) => upFit.intercept + upOffset + upFit.slope * (i - from) },
+      lower: { slope: loFit.slope, at: (i) => loFit.intercept + loOffset + loFit.slope * (i - from) },
+    };
+  };
+
+  const minPoleEnd = Math.max(P.POLE_MIN - 1, lastIdx - P.FLAG_MAX);
+  const maxPoleEnd = lastIdx - P.FLAG_MIN;
+
+  for (let poleEnd = maxPoleEnd; poleEnd >= minPoleEnd; poleEnd -= 1) {
+    const flagStart = poleEnd + 1;
+    const flagBars = lastIdx - poleEnd;
+    if (flagBars < P.FLAG_MIN || flagBars > P.FLAG_MAX) continue;
+
+    // 깃발 구간(마지막 봉 제외)의 최고 고가 — 깃대 고점이 이보다 높아야 함
+    let priorFlagHigh = -Infinity;
+    for (let i = flagStart; i < lastIdx; i += 1) priorFlagHigh = Math.max(priorFlagHigh, list[i].high);
+    const poleHigh = list[poleEnd].high;
+    if (poleHigh < priorFlagHigh) continue;
+
+    // 깃대 시작: 5~25봉 전 구간 중 최저 저점
+    const startFrom = Math.max(0, poleEnd - P.POLE_MAX + 1);
+    const startTo = poleEnd - P.POLE_MIN + 1;
+    if (startTo < startFrom) continue;
+    let poleStart = startFrom;
+    for (let i = startFrom + 1; i <= startTo; i += 1) {
+      if (list[i].low < list[poleStart].low) poleStart = i;
+    }
+    let maxHighInPole = 0;
+    for (let i = poleStart; i <= poleEnd; i += 1) maxHighInPole = Math.max(maxHighInPole, list[i].high);
+    if (poleHigh < maxHighInPole) continue;
+
+    const poleLow = list[poleStart].low;
+    if (!(poleLow > 0)) continue;
+    const poleHeight = poleHigh - poleLow;
+    if (!(poleHeight > 0)) continue;
+    const gainPct = (poleHeight / poleLow) * 100;
+    if (gainPct < P.MIN_GAIN_PCT) continue;
+
+    // 깃대 임펄스: 종가 기준 최대 되돌림 ≤ 깃대 높이의 50%, 고점 근처에서 마감
+    let runClose = poleLow;
+    let maxDrop = 0;
+    for (let i = poleStart; i <= poleEnd; i += 1) {
+      runClose = Math.max(runClose, list[i].close);
+      maxDrop = Math.max(maxDrop, runClose - list[i].close);
+    }
+    if (maxDrop > poleHeight * 0.5) continue;
+    if (poleHigh - list[poleEnd].close > poleHeight * 0.5) continue;
+
+    // 깃발 되돌림 제한: 깃대 상승폭의 50% 이상 되돌리면 패턴 실패
+    let flagLow = Infinity;
+    for (let i = flagStart; i <= lastIdx; i += 1) flagLow = Math.min(flagLow, list[i].low);
+    if (flagLow < poleLow + poleHeight * (1 - P.MAX_RETRACE)) continue;
+
+    // 수렴 추세선: 깃발 구간(마지막 봉 제외)의 고가/저가 외곽선을 구해 마지막 봉까지 연장
+    const fitEnd = lastIdx - 1;
+    if (fitEnd - flagStart + 1 < 4) continue;
+    const env = fitEnvelope(flagStart, fitEnd);
+    if (!env) continue;
+    const { upper, lower } = env;
+
+    const avgPrice = list[fitEnd].close || list[fitEnd].high;
+    const upperSlopePct = (upper.slope / avgPrice) * 100;
+    const lowerSlopePct = (lower.slope / avgPrice) * 100;
+    if (upperSlopePct > P.MAX_UPPER_SLOPE_PCT) continue; // 상단 저항선 기울기 ≤ 0.002(봉당)
+    if (lowerSlopePct < P.MIN_LOWER_SLOPE_PCT) continue;
+    if (lowerSlopePct < upperSlopePct - 1e-9) continue; // 하단이 상단보다 더 기울면 수렴 아님
+
+    const widthStart = upper.at(flagStart) - lower.at(flagStart);
+    const widthEnd = upper.at(lastIdx) - lower.at(lastIdx);
+    if (!(widthStart > 0) || !(widthEnd > 0)) continue;
+    if (widthEnd > widthStart * P.MAX_SHRINK) continue; // 변동폭이 줄어들거나 유지
+    if (widthEnd > poleHeight * P.MAX_WIDTH_RATIO) continue; // 깃발 폭이 깃대 대비 좁음
+
+    const breakoutPriceRaw = upper.at(lastIdx);
+    let status = null;
+    if (lastClose > breakoutPriceRaw * (1 + P.BREAKOUT_BUFFER)) {
+      const prevClose = list[lastIdx - 1].close;
+      const prevUpper = upper.at(lastIdx - 1);
+      if (prevClose <= prevUpper * (1 + P.BREAKOUT_BUFFER)) status = 'breakout';
+    } else if (lastClose >= lower.at(lastIdx) && lastClose <= breakoutPriceRaw * (1 + P.BREAKOUT_BUFFER)) {
+      status = 'forming';
+    }
+    if (!status) continue;
+    if (status !== 'breakout' && list[lastIdx].high > poleHigh) continue;
+
+    return {
+      status,
+      statusLabel: status === 'breakout' ? '🚩 Bull Flag 돌파' : '🚩 Bull Flag 수렴 중',
+      poleStartIdx: poleStart,
+      poleEndIdx: poleEnd,
+      poleGainPct: Math.round(gainPct * 10) / 10,
+      upperLine: [
+        { idx: flagStart, price: roundPrice(upper.at(flagStart)) },
+        { idx: lastIdx, price: roundPrice(breakoutPriceRaw) },
+      ],
+      lowerLine: [
+        { idx: flagStart, price: roundPrice(lower.at(flagStart)) },
+        { idx: lastIdx, price: roundPrice(lower.at(lastIdx)) },
+      ],
+      breakoutPrice: roundPrice(breakoutPriceRaw),
+      targetPrice: roundPrice(breakoutPriceRaw + poleHeight),
+    };
+  }
+  return null;
+}
+
 /**
  * 전체 자동 분석
  */
@@ -353,6 +525,7 @@ export function analyzePriceAction(candles) {
 
   const channel = buildChannel(list, pivots, trend);
   const bos = detectBos(list, pivots);
+  const bullFlag = detectBullFlag(list);
 
   // ── BOS 이후 임펄스 구간(저점 → 고점)으로 피보나치 계산 ──
   let legLowIndex = null;
@@ -469,6 +642,7 @@ export function analyzePriceAction(candles) {
     fib,
     stop,
     riskReward,
+    bullFlag,
   };
 }
 
