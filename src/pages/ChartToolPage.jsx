@@ -25,15 +25,18 @@ import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import UndoIcon from '@mui/icons-material/Undo';
 import BuyGuideCard from '../components/chart/BuyGuideCard';
 import CandleChart from '../components/chart/CandleChart';
+import WinRateCard from '../components/chart/WinRateCard';
 import PublicFooter from '../components/common/PublicFooter';
 import {
   ANALYSIS_BARS,
   analyzePriceAction,
+  buildTpPlan,
   evaluateEntryLong,
   formatRatio,
   formatWon,
   shiftAnalysis,
 } from '../utils/priceAction';
+import { runWinRateBacktest } from '../utils/backtestWinRate';
 import {
   DEFAULT_STOCK_CODE,
   FEATURED_STOCKS,
@@ -73,6 +76,19 @@ const LEGEND_ITEMS = [
   { color: '#22d3ee', label: '🚩 Bull Flag·삼각수렴 (상단 시안 · 하단 주황)' },
   { color: '#34d399', label: '피보나치 목표 (1.272~1.414)' },
   { color: '#f87171', label: '손절가 (추세 이탈)' },
+];
+
+// 🎯 TP1~3 · 승률 모드 범례 (ENTRY 청록 · SL 빨강 · TP1 초록 · TP2 주황 · TP3 보라)
+const TP_LEGEND_ITEMS = [
+  { color: '#3b82f6', label: '추세 채널' },
+  { color: '#f59e0b', label: 'BOS (구조 돌파)' },
+  { color: '#22d3ee', label: '🚩 Bull Flag·삼각수렴' },
+  { color: '#0d9488', label: 'ENTRY (진입)' },
+  { color: '#dc2626', label: 'SL (손절)' },
+  { color: '#059669', label: 'TP1 (1.272)' },
+  { color: '#ea580c', label: 'TP2 (1.414)' },
+  { color: '#7e22ce', label: 'TP3 (1.618)' },
+  { color: '#16a34a', label: '▲ BUY 시그널 · 도달 배지(TP1~3·SL)' },
 ];
 
 /** 부호를 붙인 금액 (예: +748원, -1,647원) */
@@ -165,6 +181,7 @@ function ChartToolPage() {
   const [tool, setTool] = useState('select');
   const [drawings, setDrawings] = useState([]);
   const [showAuto, setShowAuto] = useState(true);
+  const [showTp, setShowTp] = useState(true); // 🎯 TP1~3 타점·과거 승률 대시보드 (기본 ON)
   const [analysisNonce, setAnalysisNonce] = useState(0);
 
   const [loadState, setLoadState] = useState({ code: null, data: null, error: null });
@@ -294,6 +311,32 @@ function ChartToolPage() {
     [baseAnalysis, visibleCandles.length],
   );
 
+  // 현재 종목의 진입 기준에 맞춘 ENTRY · SL · TP1 · TP2 · TP3 수평 타점
+  const tpPlan = useMemo(() => buildTpPlan(baseAnalysis?.result || null), [baseAnalysis]);
+
+  // 과거 일봉 캔들 기반 승률 백테스트 (조회된 일봉 전체 · 실제 캔들만 사용)
+  const backtest = useMemo(
+    () => (data?.candles?.length ? runWinRateBacktest(data.candles) : null),
+    [data],
+  );
+
+  // 화면에 보이는 봉 기준으로 옮긴 과거 시그널 (BUY 화살표·도달 배지용)
+  const visibleSignals = useMemo(() => {
+    if (!backtest?.signals?.length || !data?.candles?.length || !visibleCandles.length) return [];
+    const offset = data.candles.length - visibleCandles.length;
+    const shift = (idx) => (idx == null ? null : idx - offset);
+    return backtest.signals
+      .filter((s) => s.index - offset >= 0)
+      .map((s) => ({
+        ...s,
+        index: s.index - offset,
+        tp1Index: shift(s.tp1Index),
+        tp2Index: shift(s.tp2Index),
+        tp3Index: shift(s.tp3Index),
+        slIndex: shift(s.slIndex),
+      }));
+  }, [backtest, data, visibleCandles.length]);
+
   const searchResults = useMemo(() => searchKrStocks(query, 10), [query]);
 
   const selectStock = useCallback((next) => {
@@ -404,7 +447,7 @@ function ChartToolPage() {
             프라이스 액션 차트 분석
           </Typography>
           <Typography variant="caption" color="text.secondary">
-            추세 채널 · BOS · 되돌림 진입 구간(Entry Long) · 🚩 Bull Flag·삼각수렴 · 피보나치 목표가를 자동으로 표시하고, 직접 그릴 수도 있어요.
+            추세 채널 · BOS · 되돌림 진입 구간(Entry Long) · 🚩 Bull Flag·삼각수렴 · 피보나치 목표가 · 🎯 3단계 익절(TP1~3)과 과거 승률을 자동으로 표시하고, 직접 그릴 수도 있어요.
           </Typography>
         </Box>
 
@@ -593,6 +636,9 @@ function ChartToolPage() {
                   candles={visibleCandles}
                   analysis={analysis}
                   showAuto={showAuto}
+                  showTp={showTp}
+                  tpPlan={tpPlan}
+                  signals={visibleSignals}
                   tool={tool}
                   drawings={drawings}
                   onAddDrawing={handleAddDrawing}
@@ -602,7 +648,7 @@ function ChartToolPage() {
 
               {/* 범례 + 데이터 출처 */}
               <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: { xs: 0.75, md: 1.5 }, mt: 1, px: 0.25 }}>
-                {LEGEND_ITEMS.map((item) => (
+                {(showTp ? TP_LEGEND_ITEMS : LEGEND_ITEMS).map((item) => (
                   <Box key={item.label} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
                     <Box sx={{ width: 9, height: 9, borderRadius: 0.5, bgcolor: item.color, flexShrink: 0 }} />
                     <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.71rem', fontWeight: 600 }}>
@@ -616,15 +662,34 @@ function ChartToolPage() {
                   {data?.sourceLabel || '일봉 데이터'} · 최근 {lastCandle?.date || '-'} 종가 기준
                   {data?.source === 'sample' ? ' · 실시간 연결 실패로 내장 데이터 표시 중' : ''}
                 </Typography>
-                <Button
-                  size="small"
-                  variant={showAuto ? 'outlined' : 'contained'}
-                  onClick={() => setShowAuto((v) => !v)}
-                  sx={{ borderRadius: 2, fontWeight: 700, textTransform: 'none', fontSize: '0.75rem', py: 0.25 }}
-                >
-                  자동 분석 표시 {showAuto ? '끄기' : '켜기'}
-                </Button>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
+                  <Button
+                    size="small"
+                    variant={showTp ? 'contained' : 'outlined'}
+                    color={showTp ? 'success' : 'primary'}
+                    aria-pressed={showTp}
+                    onClick={() => setShowTp((v) => !v)}
+                    sx={{ borderRadius: 2, fontWeight: 700, textTransform: 'none', fontSize: '0.75rem', py: 0.25 }}
+                  >
+                    🎯 TP1~3 · 승률 {showTp ? '끄기' : '켜기'}
+                  </Button>
+                  <Button
+                    size="small"
+                    variant={showAuto ? 'outlined' : 'contained'}
+                    onClick={() => setShowAuto((v) => !v)}
+                    sx={{ borderRadius: 2, fontWeight: 700, textTransform: 'none', fontSize: '0.75rem', py: 0.25 }}
+                  >
+                    자동 분석 표시 {showAuto ? '끄기' : '켜기'}
+                  </Button>
+                </Box>
               </Box>
+
+              {/* 모바일·태블릿: 캔들을 가리지 않는 전용 통계 카드 */}
+              {showTp ? (
+                <Box sx={{ display: { xs: 'block', lg: 'none' }, mt: 1.5 }}>
+                  <WinRateCard backtest={backtest} dense />
+                </Box>
+              ) : null}
             </Paper>
 
             {/* 그리기 툴바 */}
@@ -691,6 +756,12 @@ function ChartToolPage() {
 
           {/* 요약 패널 */}
           <Grid size={{ xs: 12, lg: 4 }}>
+            {/* 데스크톱(lg 이상): 차트 우상단에 오는 과거 승률 대시보드 */}
+            {showTp ? (
+              <Box sx={{ display: { xs: 'none', lg: 'block' }, mb: 2 }}>
+                <WinRateCard backtest={backtest} dense />
+              </Box>
+            ) : null}
             <Paper elevation={0} sx={{ p: { xs: 1.75, md: 2 }, borderRadius: 3, border: '1px solid #e2e8f0', bgcolor: 'white', position: { lg: 'sticky' }, top: { lg: 76 } }}>
               <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 1 }}>
                 <Typography variant="subtitle1" fontWeight={800}>
@@ -825,6 +896,14 @@ function ChartToolPage() {
                         sub={`현재가 대비 ${formatSignedWon(rr.current?.reward2)}`}
                         color="#059669"
                       />
+                      {Number.isFinite(tpPlan?.tp3) ? (
+                        <StatRow
+                          label="3차 목표 TP3 (1.618)"
+                          value={formatWon(tpPlan.tp3)}
+                          sub="3단계 익절 마지막 목표 · 피보나치 1.618 확장"
+                          color="#7e22ce"
+                        />
+                      ) : null}
                       <RiskRewardBox rr={rr} entry={analysis.entry} />
                     </>
                   ) : null}

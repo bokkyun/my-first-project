@@ -39,6 +39,17 @@ const COLORS = {
   crosshair: 'rgba(226, 232, 240, 0.45)',
 };
 
+/** 3단계 익절(TP1~3) 타점 색: ENTRY 청록 · SL 빨강 · TP1 초록 · TP2 주황 · TP3 보라 */
+const TP_COLORS = {
+  entry: '#0d9488',
+  sl: '#dc2626',
+  tp1: '#059669',
+  tp2: '#ea580c',
+  tp3: '#7e22ce',
+  buy: '#16a34a',
+  buyText: '#4ade80',
+};
+
 const RIGHT_MARGIN_BARS = 8;
 const FONT_FAMILY = "-apple-system, BlinkMacSystemFont, 'Malgun Gothic', 'Apple SD Gothic Neo', Roboto, sans-serif";
 
@@ -124,6 +135,9 @@ function CandleChart({
   candles,
   analysis,
   showAuto = true,
+  showTp = true,
+  tpPlan = null,
+  signals = [],
   tool = 'select',
   drawings = [],
   onAddDrawing,
@@ -209,6 +223,9 @@ function CandleChart({
         include(fib.target2);
       }
       if (Number.isFinite(stop)) include(stop);
+      if (showTp && tpPlan) {
+        for (const v of [tpPlan.entry, tpPlan.sl, tpPlan.tp1, tpPlan.tp2, tpPlan.tp3]) include(v);
+      }
     }
     for (const d of drawings) {
       if (d.type === 'bos') include(d.price);
@@ -235,7 +252,7 @@ function CandleChart({
     }
     const pad = (max - min) * 0.07;
     return { min: min - pad, max: max + pad };
-  }, [candles, analysis, showAuto, drawings, count]);
+  }, [candles, analysis, showAuto, showTp, tpPlan, drawings, count]);
 
   // ── 그리기 ──
   useEffect(() => {
@@ -334,7 +351,7 @@ function CandleChart({
       ctx.font = font;
       const w = ctx.measureText(text).width + 12;
       const h = 16;
-      let left = align === 'right' ? x - w : x;
+      let left = align === 'right' ? x - w : align === 'center' ? x - w / 2 : x;
       left = clamp(left, plotLeft + 2, plotRight - w - 2);
       const top = clamp(y - h / 2, plotTop + 1, plotBottom - h - 1);
       ctx.fillStyle = bg;
@@ -397,7 +414,7 @@ function CandleChart({
       ctx.font = font;
       const w = ctx.measureText(text).width + 12;
       const h = 16;
-      const baseLeft = clamp(align === 'right' ? x - w : x, plotLeft + 2, plotRight - w - 2);
+      const baseLeft = clamp(align === 'right' ? x - w : align === 'center' ? x - w / 2 : x, plotLeft + 2, plotRight - w - 2);
       const baseTop = clamp(y - h / 2, plotTop + 1, plotBottom - h - 1);
       const step = h + 4;
       for (let attempt = 0; attempt < 12; attempt += 1) {
@@ -435,6 +452,7 @@ function CandleChart({
     const rightEdgeIndex = count - 1 + RIGHT_MARGIN_BARS;
 
     // ── 자동 분석: 아래 레이어 (채널·피보나치·진입박스·Bull Flag) ──
+    const tpActive = Boolean(showTp && tpPlan && tpPlan.ordered);
     if (showAuto && analysis) {
       const { channel, fib, entry, bullFlag } = analysis;
       if (channel) {
@@ -487,13 +505,39 @@ function CandleChart({
         ctx.strokeRect(Math.round(x1) + 0.5, Math.round(Math.min(ty1, ty2)) + 0.5, x2 - x1, Math.max(1, Math.abs(ty2 - ty1)));
         ctx.restore();
         for (const level of fib.levels) {
+          // TP 모드에서는 1.272·1.414 목표선을 TP1·TP2 색상선으로 대신 그린다
+          if (tpActive && (level.ratio === FIB_TARGET_FROM || level.ratio === FIB_TARGET_TO)) continue;
           const y = yAt(level.price);
           const color = COLORS.fib[level.ratio] || COLORS.text;
           ctx.save();
           ctx.strokeStyle = color;
           ctx.globalAlpha = level.ratio === 0 ? 0.6 : 0.85;
-          ctx.lineWidth = level.ratio === 1.272 || level.ratio === 1.414 ? 1.4 : 1;
+          ctx.lineWidth = 1;
           ctx.setLineDash(level.ratio === 0 || level.ratio === 1 ? [5, 4] : []);
+          ctx.beginPath();
+          ctx.moveTo(x1, y);
+          ctx.lineTo(x2, y);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+      // TP1 · TP2 · TP3 수평 타점선 (초록·주황·보라)
+      if (tpActive) {
+        const startIdx = fib ? fib.startIndex : (entry ? entry.startIndex : count - 1);
+        const x1 = clamp(xAt(Math.max(0, startIdx)), plotLeft, plotRight);
+        const x2 = clamp(xAt(rightEdgeIndex), plotLeft, plotRight);
+        for (const [price, color] of [
+          [tpPlan.tp1, TP_COLORS.tp1],
+          [tpPlan.tp2, TP_COLORS.tp2],
+          [tpPlan.tp3, TP_COLORS.tp3],
+        ]) {
+          if (!Number.isFinite(price)) continue;
+          const y = Math.round(yAt(price)) + 0.5;
+          if (y < plotTop || y > priceBottom) continue;
+          ctx.save();
+          ctx.strokeStyle = color;
+          ctx.globalAlpha = 0.8;
+          ctx.lineWidth = 1.3;
           ctx.beginPath();
           ctx.moveTo(x1, y);
           ctx.lineTo(x2, y);
@@ -688,11 +732,15 @@ function CandleChart({
     // ── 자동 분석: 위 레이어 (라벨·BOS·손절·Bull Flag) ──
     if (showAuto && analysis) {
       const { channel, bos, entry, fib, stop, bullFlag } = analysis;
+      const tpOn = tpActive;
       const labelItems = [];
       if (fib) {
         // 좁은 화면에서는 목표가만 표시한다 (나머지 가격은 아래 요약에 있음)
         for (const level of fib.levels) {
-          if (W < 420 && !level.isTarget) continue;
+          // TP 모드에서는 1.272·1.414 라벨을 TP1·TP2 배지로 대신 보여준다
+          if (tpOn && (level.ratio === FIB_TARGET_FROM || level.ratio === FIB_TARGET_TO)) continue;
+          if (W < 420 && !level.isTarget && !tpOn) continue; // TP 모드에서는 좁은 화면에서도 기준선(0·0.786·1) 이름표를 숨긴다
+          if (W < 420 && tpOn) continue; // 좁은 화면 TP 모드: 가격 이름표는 ENTRY·SL·TP1~3만
           const name = level.ratio === FIB_TARGET_FROM ? '1차 목표 ' : level.ratio === FIB_TARGET_TO ? '2차 목표 ' : `${fmtRatioLabel(level.ratio)} · `;
           labelItems.push({
             price: level.price,
@@ -731,26 +779,68 @@ function CandleChart({
           });
         }
       }
-      if (entry) {
-        labelItems.push({
-          price: (entry.low + entry.high) / 2,
-          text: entry.label,
-          color: COLORS.entry,
-          bg: COLORS.entry,
-          fg: '#fff',
-          priority: 5,
-        });
-      }
-      if (Number.isFinite(stop) && stop > priceRange.min && stop < priceRange.max) {
-        drawHLine(entry ? Math.max(0, entry.startIndex) : count - 1, stop, COLORS.stop, { dash: [4, 4], width: 1.2 });
-        labelItems.push({
-          price: stop,
-          text: `손절 ${fmtPrice(stop)}`,
-          color: COLORS.stop,
-          bg: COLORS.stop,
-          fg: '#450a0a',
-          priority: 5,
-        });
+      if (tpOn) {
+        // ── 3단계 익절 타점: ENTRY(청록) · SL(빨강) · TP1(초록) · TP2(주황) · TP3(보라) ──
+        const lineFrom = entry ? Math.max(0, entry.startIndex) : count - 1;
+        if (Number.isFinite(tpPlan.entry)) {
+          drawHLine(lineFrom, tpPlan.entry, TP_COLORS.entry, { dash: [3, 3], width: 1.2 });
+          labelItems.push({
+            price: tpPlan.entry,
+            text: `ENTRY ${fmtPrice(tpPlan.entry)}`,
+            color: TP_COLORS.entry,
+            bg: TP_COLORS.entry,
+            fg: '#fff',
+            priority: 5,
+          });
+        }
+        if (Number.isFinite(tpPlan.sl)) {
+          drawHLine(lineFrom, tpPlan.sl, TP_COLORS.sl, { dash: [4, 4], width: 1.2 });
+          labelItems.push({
+            price: tpPlan.sl,
+            text: `SL ${fmtPrice(tpPlan.sl)}`,
+            color: TP_COLORS.sl,
+            bg: TP_COLORS.sl,
+            fg: '#fff',
+            priority: 5,
+          });
+        }
+        for (const [price, label, color] of [
+          [tpPlan.tp1, 'TP1', TP_COLORS.tp1],
+          [tpPlan.tp2, 'TP2', TP_COLORS.tp2],
+          [tpPlan.tp3, 'TP3', TP_COLORS.tp3],
+        ]) {
+          if (!Number.isFinite(price)) continue;
+          labelItems.push({
+            price,
+            text: `${label} ${fmtPrice(price)}`,
+            color,
+            bg: color,
+            fg: '#fff',
+            priority: 3,
+          });
+        }
+      } else {
+        if (entry) {
+          labelItems.push({
+            price: (entry.low + entry.high) / 2,
+            text: entry.label,
+            color: COLORS.entry,
+            bg: COLORS.entry,
+            fg: '#fff',
+            priority: 5,
+          });
+        }
+        if (Number.isFinite(stop) && stop > priceRange.min && stop < priceRange.max) {
+          drawHLine(entry ? Math.max(0, entry.startIndex) : count - 1, stop, COLORS.stop, { dash: [4, 4], width: 1.2 });
+          labelItems.push({
+            price: stop,
+            text: `손절 ${fmtPrice(stop)}`,
+            color: COLORS.stop,
+            bg: COLORS.stop,
+            fg: '#450a0a',
+            priority: 5,
+          });
+        }
       }
       const anchorIndex = Math.min(fib ? fib.startIndex : count - 1, entry ? entry.startIndex : count - 1);
       drawLabelColumn(labelItems, clamp(xAt(Math.max(0, anchorIndex)), plotLeft, plotRight));
@@ -778,6 +868,71 @@ function CandleChart({
           '#fff',
           'right',
         );
+      }
+
+      // ── 과거 시그널 BUY 화살표 + 도달 배지(TP1·TP2·TP3·SL) ──
+      if (showTp && signals.length > 0) {
+        const visibleSignals = signals.filter((s) => s.index >= 0 && s.index < count);
+        let lastBuyTextX = -Infinity;
+        for (const s of visibleSignals) {
+          const c = candles[s.index];
+          if (!c) continue;
+          const x = xAt(s.index);
+          let above = false;
+          let y = yAt(c.low) + 14;
+          if (y > priceBottom - 10) {
+            y = yAt(c.high) - 14;
+            above = true;
+          }
+          y = clamp(y, plotTop + 9, priceBottom - 9);
+          ctx.save();
+          ctx.fillStyle = TP_COLORS.buy;
+          ctx.beginPath();
+          if (above) {
+            ctx.moveTo(x, y + 5);
+            ctx.lineTo(x - 4.5, y - 3);
+            ctx.lineTo(x + 4.5, y - 3);
+          } else {
+            ctx.moveTo(x, y - 5);
+            ctx.lineTo(x - 4.5, y + 3);
+            ctx.lineTo(x + 4.5, y + 3);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+          // 캔들이 빽빽한 좁은 화면에서는 글자가 겹치지 않게 일정 간격마다만 BUY 텍스트를 붙인다
+          if (x - lastBuyTextX >= 28) {
+            ctx.save();
+            ctx.font = `800 9px ${FONT_FAMILY}`;
+            ctx.fillStyle = TP_COLORS.buyText;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('BUY', x, clamp(above ? y - 10 : y + 11, plotTop + 6, priceBottom - 6));
+            ctx.restore();
+            lastBuyTextX = x;
+          }
+        }
+        const hits = [];
+        for (const s of visibleSignals) {
+          for (const [key, label, color] of [
+            ['tp1Index', 'TP1', TP_COLORS.tp1],
+            ['tp2Index', 'TP2', TP_COLORS.tp2],
+            ['tp3Index', 'TP3', TP_COLORS.tp3],
+            ['slIndex', 'SL', TP_COLORS.sl],
+          ]) {
+            const hi = s[key];
+            if (hi != null && hi >= 0 && hi < count) hits.push({ idx: hi, label, color });
+          }
+        }
+        hits.sort((a, b) => a.idx - b.idx);
+        for (const hit of hits) {
+          const c = candles[hit.idx];
+          if (!c) continue;
+          let y = yAt(c.high) - 11;
+          if (y < plotTop + 11) y = yAt(c.low) + 11;
+          // 기존 이름표(BOS·ENTRY·SL·TP 등)와 겹치지 않는 자리에 그린다
+          drawPillClear(xAt(hit.idx), clamp(y, plotTop + 9, priceBottom - 9), hit.label, hit.color, '#fff', 'center', `800 9px ${FONT_FAMILY}`);
+        }
       }
     }
 

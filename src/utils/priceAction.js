@@ -318,7 +318,7 @@ function buildFib(candles, lowIndex, highIndex) {
   };
 }
 
-function roundPrice(price) {
+export function roundPrice(price) {
   if (!Number.isFinite(price)) return price;
   if (price >= 100000) return Math.round(price / 10) * 10;
   if (price >= 1000) return Math.round(price);
@@ -717,6 +717,33 @@ export function analyzePriceAction(candles) {
     riskReward,
     bullFlag,
   };
+}
+
+/** 3단계 익절(TP3)에 쓰는 피보나치 확장 비율 */
+export const TP3_FIB_RATIO = 1.618;
+
+/**
+ * 현재 분석 결과로 ENTRY · SL · TP1 · TP2 · TP3 타점 계획을 만든다.
+ * - ENTRY: 진입 구간(Entry Long · 관심 구간) 중간값 (= 손익비 계산 기준)
+ * - SL: 손절가 (구간 저점 − ATR×0.5 버퍼)
+ * - TP1 / TP2: 피보나치 1.272 / 1.414 목표
+ * - TP3: 피보나치 1.618 확장 목표
+ * 가격 순서(entry > sl, tp1 > entry, tp2 > tp1, tp3 > tp2)가 맞을 때만 ordered = true.
+ */
+export function buildTpPlan(analysis) {
+  if (!analysis) return null;
+  const rr = analysis.riskReward || null;
+  const fib = analysis.fib || null;
+  const entry = Number.isFinite(rr?.entry)
+    ? rr.entry
+    : (analysis.entry ? roundPrice((analysis.entry.low + analysis.entry.high) / 2) : null);
+  const sl = Number.isFinite(analysis.stop) ? analysis.stop : null;
+  const tp1 = Number.isFinite(rr?.target1) ? rr.target1 : null;
+  const tp2 = Number.isFinite(rr?.target2) ? rr.target2 : null;
+  const tp3 = fib ? roundPrice(fib.low + TP3_FIB_RATIO * (fib.high - fib.low)) : null;
+  if (![entry, sl, tp1, tp2, tp3].every(Number.isFinite)) return null;
+  const ordered = entry > sl && tp1 > entry && tp2 > tp1 && tp3 > tp2;
+  return { entry, sl, tp1, tp2, tp3, ordered };
 }
 
 export function formatWon(value) {
