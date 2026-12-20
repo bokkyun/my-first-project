@@ -26,10 +26,12 @@ import UndoIcon from '@mui/icons-material/Undo';
 import CandleChart from '../components/chart/CandleChart';
 import PublicFooter from '../components/common/PublicFooter';
 import {
+  ANALYSIS_BARS,
   analyzePriceAction,
   evaluateEntryLong,
   formatRatio,
   formatWon,
+  shiftAnalysis,
 } from '../utils/priceAction';
 import {
   DEFAULT_STOCK_CODE,
@@ -60,18 +62,68 @@ const TREND_META = {
   range: { label: '박스권', color: '#64748b' },
 };
 
-// 빠른 선택 칩의 🎯 배지: 차트 툴 기본 기간(120봉)과 같은 기준으로 백그라운드 분석
-const ENTRY_CHIP_LOOKBACK = 120;
+// 빠른 선택 칩의 🎯·👀 배지도 차트와 같은 기간(ANALYSIS_BARS)으로 백그라운드 분석
 const ENTRY_CHIP_CONCURRENCY = 4;
 
 const LEGEND_ITEMS = [
   { color: '#3b82f6', label: '추세 채널 (상단·중심·하단)' },
   { color: '#f59e0b', label: 'BOS (구조 돌파)' },
-  { color: '#a855f7', label: 'Entry Long (되돌림 진입 구간)' },
+  { color: '#a855f7', label: 'Entry Long (돌파 후 진입 구간) · 관심 구간 (돌파 전)' },
   { color: '#22d3ee', label: '🚩 Bull Flag·삼각수렴 (상단 시안 · 하단 주황)' },
   { color: '#34d399', label: '피보나치 목표 (1.272~1.414)' },
   { color: '#f87171', label: '손절가 (추세 이탈)' },
 ];
+
+/** 부호를 붙인 금액 (예: +748원, -1,647원) */
+function formatSignedWon(value) {
+  if (!Number.isFinite(value)) return '-';
+  return `${value > 0 ? '+' : ''}${formatWon(value)}`;
+}
+
+const RR_TONES = {
+  good: { bg: '#ecfdf5', border: '#a7f3d0', text: '#047857' },
+  mid: { bg: '#fffbeb', border: '#fde68a', text: '#b45309' },
+  bad: { bg: '#fef2f2', border: '#fecaca', text: '#b91c1c' },
+};
+
+/** 지금 가격에 샀을 때의 손익비를 크게, 계획 구간에서 샀을 때를 작게 보여준다 */
+function RiskRewardBox({ rr, entry }) {
+  const now = rr.current;
+  const ok = now?.state === 'ok';
+  const tone = RR_TONES[ok && now.ratio1 >= 1.5 ? 'good' : ok && now.ratio1 >= 1 ? 'mid' : 'bad'];
+  const zoneName = entry?.confirmed ? '진입 구간' : '관심 구간';
+  return (
+    <Box sx={{ p: 1.25, mt: 1, borderRadius: 2, bgcolor: tone.bg, border: `1px solid ${tone.border}` }}>
+      <Typography variant="caption" color={tone.text} fontWeight={800} display="block">
+        지금 가격({formatWon(now?.entry)}) 기준 손익비
+      </Typography>
+      {ok ? (
+        <>
+          <Typography variant="h6" fontWeight={800} color={tone.text}>{formatRatio(now.ratio1)}</Typography>
+          <Typography variant="body2" fontWeight={700} color={tone.text}>
+            틀리면 -{formatWon(now.risk)} / 맞으면 +{formatWon(now.reward1)}
+          </Typography>
+          {now.ratio1 < 1 ? (
+            <Typography variant="caption" color={tone.text} display="block">벌 수 있는 돈보다 잃을 수 있는 돈이 더 큽니다.</Typography>
+          ) : null}
+        </>
+      ) : (
+        <Typography variant="body2" fontWeight={800} color={tone.text}>
+          {now?.state === 'belowStop'
+            ? '이미 손절가 아래라 이 계획은 유효하지 않습니다.'
+            : '이미 1차 목표가에 도달해 손익비를 계산하지 않습니다.'}
+        </Typography>
+      )}
+      <Divider sx={{ my: 0.75 }} />
+      <Typography variant="caption" color="text.secondary" display="block">
+        {zoneName} 중간값({formatWon(rr.entry)})에서 산다면 {formatRatio(rr.ratio1)} · 2차 목표까지 {formatRatio(rr.ratio2)}
+      </Typography>
+      <Typography variant="caption" color="text.secondary" display="block">
+        손익비 = 틀렸을 때 잃는 돈 1원당 맞았을 때 버는 돈 (1주, 수수료·세금 제외)
+      </Typography>
+    </Box>
+  );
+}
 
 function StatRow({ label, value, sub, color, strong = false }) {
   return (
@@ -159,10 +211,10 @@ function ChartToolPage() {
     let cursor = 0;
 
     const runOne = async (code) => {
-      let ev = { hasEntry: false, inEntryZone: false, qualifies: false, rr1: null, rr2: null, bullFlag: null };
+      let ev = { hasEntry: false, inEntryZone: false, inWatchZone: false, qualifies: false, rr1: null, rr2: null, bullFlag: null };
       try {
         const res = await fetchDailyCandles(code);
-        const candles = (res?.candles || []).slice(-ENTRY_CHIP_LOOKBACK);
+        const candles = (res?.candles || []).slice(-ANALYSIS_BARS);
         const analysis = candles.length >= 20 ? analyzePriceAction(candles) : null;
         ev = { ...evaluateEntryLong(analysis), bullFlag: analysis?.bullFlag || null };
       } catch {
@@ -227,11 +279,19 @@ function ChartToolPage() {
     return data.candles.slice(-period);
   }, [data, period]);
 
-  const analysis = useMemo(() => {
-    if (visibleCandles.length === 0) return null;
+  // 분석은 항상 최근 ANALYSIS_BARS봉으로 하고, 60·120·200봉 버튼은 보이는 범위만 바꾼다
+  const baseAnalysis = useMemo(() => {
+    const candles = (data?.candles || []).slice(-ANALYSIS_BARS);
     // analysisNonce 는 '자동 분석 다시 적용' 시 재계산을 트리거
-    return (analysisNonce >= 0 ? analyzePriceAction(visibleCandles) : null);
-  }, [visibleCandles, analysisNonce]);
+    return candles.length > 0 && analysisNonce >= 0
+      ? { result: analyzePriceAction(candles), bars: candles.length }
+      : null;
+  }, [data, analysisNonce]);
+
+  const analysis = useMemo(
+    () => (baseAnalysis ? shiftAnalysis(baseAnalysis.result, visibleCandles.length - baseAnalysis.bars) : null),
+    [baseAnalysis, visibleCandles.length],
+  );
 
   const searchResults = useMemo(() => searchKrStocks(query, 10), [query]);
 
@@ -279,11 +339,11 @@ function ChartToolPage() {
   }, [signalInfo, entryMap]);
 
   const entryChipCount = useMemo(
-    () => quickChips.filter((s) => s.entry?.inEntryZone).length,
+    () => quickChips.filter((s) => s.entry?.inEntryZone || s.entry?.inWatchZone).length,
     [quickChips],
   );
   const visibleChips = entryFilter
-    ? quickChips.filter((s) => s.entry?.inEntryZone)
+    ? quickChips.filter((s) => s.entry?.inEntryZone || s.entry?.inWatchZone)
     : quickChips;
   const entryProgress = useMemo(() => {
     const total = chipCodes.length;
@@ -409,7 +469,7 @@ function ChartToolPage() {
                   빠른 선택
                 </Typography>
                 <Chip
-                  label={`🎯 Entry Long 구간만${entryChipCount ? ` ${entryChipCount}` : ''}`}
+                  label={`구간 안 종목만${entryChipCount ? ` ${entryChipCount}` : ''}`}
                   size="small"
                   onClick={() => setEntryFilter((v) => !v)}
                   aria-pressed={entryFilter}
@@ -425,10 +485,12 @@ function ChartToolPage() {
                 {visibleChips.map((s) => {
                   const selected = s.code === stock.code;
                   const inEntry = Boolean(s.entry?.inEntryZone);
+                  const inWatch = Boolean(s.entry?.inWatchZone);
                   const bullFlag = s.entry?.bullFlag || null;
-                  const label = `${inEntry ? '🎯 ' : ''}${bullFlag ? '🚩 ' : ''}${s.name}${s.signalCount ? ` ${s.signalCount}` : ''}`;
+                  const label = `${inEntry ? '🎯 ' : inWatch ? '👀 ' : ''}${bullFlag ? '🚩 ' : ''}${s.name}${s.signalCount ? ` ${s.signalCount}` : ''}`;
                   const chipTitle = [
-                    inEntry ? '현재가가 Entry Long 진입 구간 안' : '',
+                    inEntry ? '돌파 확인 후 Entry Long 진입 구간 안' : '',
+                    inWatch ? '아직 돌파 전 · 관심 구간 안 (진입 신호 아님)' : '',
                     bullFlag ? `Bull Flag·삼각수렴 패턴 (${bullFlag.status === 'breakout' ? '돌파' : '수렴 중'} · 깃대 +${bullFlag.poleGainPct}%)` : '',
                   ].filter(Boolean).join(' · ');
                   return (
@@ -454,13 +516,13 @@ function ChartToolPage() {
                 })}
                 {entryFilter && visibleChips.length === 0 ? (
                   <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0, fontWeight: 600 }}>
-                    {entryProgressing ? '진입 구간 확인 중…' : '지금은 Entry Long 구간에 있는 종목이 없어요'}
+                    {entryProgressing ? '구간 확인 중…' : '지금은 구간 안에 있는 종목이 없어요'}
                   </Typography>
                 ) : null}
               </Box>
               {signalDateLabel ? (
                 <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.25 }}>
-                  숫자는 {signalDateLabel} KIS 매수 시그널 개수 · 🎯 = 현재가가 Entry Long 진입 구간 안 · 🚩 = Bull Flag·삼각수렴 패턴
+                  숫자는 {signalDateLabel} KIS 매수 시그널 개수 · 🎯 = 돌파 후 Entry Long 구간 안 · 👀 = 돌파 전 관심 구간 안 · 🚩 = Bull Flag·삼각수렴 패턴
                   {entryProgressing ? ` (확인 중 ${entryProgress.done}/${entryProgress.total})` : ''}
                 </Typography>
               ) : null}
@@ -639,6 +701,13 @@ function ChartToolPage() {
                         sx={{ bgcolor: '#f3e8ff', color: '#7e22ce', fontWeight: 800 }}
                       />
                     ) : null}
+                    {entryEval.inWatchZone ? (
+                      <Chip
+                        size="small"
+                        label="👀 관심 구간 · 돌파 전"
+                        sx={{ bgcolor: '#f1f5f9', color: '#475569', fontWeight: 800 }}
+                      />
+                    ) : null}
                     <Chip
                       size="small"
                       icon={analysis.trend === 'up' ? <TrendingUpIcon sx={{ fontSize: 15 }} /> : analysis.trend === 'down' ? <TrendingDownIcon sx={{ fontSize: 15 }} /> : undefined}
@@ -722,11 +791,11 @@ function ChartToolPage() {
                   ) : null}
                   {analysis.entry ? (
                     <StatRow
-                      label="진입 구간 (Entry Long)"
+                      label={analysis.entry.confirmed ? '진입 구간 (Entry Long)' : '관심 구간 (돌파 전)'}
                       value={`${formatWon(analysis.entry.low)} ~ ${formatWon(analysis.entry.high)}`}
-                      sub={entryEval.inEntryZone
-                        ? `🎯 현재가가 진입 구간 안${entryEval.rr1 != null ? ` · 손익비 1 : ${entryEval.rr1.toFixed(2)}` : ''}${entryEval.qualifies ? ' (알림 기준 충족)' : ''}`
-                        : `돌파 직전 눌림목·오더블록 구간 · 현재가는 구간 밖${entryEval.rr1 != null ? ` (손익비 1 : ${entryEval.rr1.toFixed(2)})` : ''}`}
+                      sub={analysis.entry.confirmed
+                        ? (entryEval.inEntryZone ? '🎯 돌파 확인 · 현재가가 구간 안' : '돌파 확인 · 현재가는 구간 밖')
+                        : `아직 돌파 전이라 진입 신호가 아닙니다 · 현재가는 구간 ${entryEval.inWatchZone ? '안' : '밖'}`}
                       color="#7e22ce"
                     />
                   ) : null}
@@ -743,29 +812,16 @@ function ChartToolPage() {
                       <StatRow
                         label="1차 목표 (1.272)"
                         value={formatWon(rr.target1)}
-                        sub={`기준 진입 ${formatWon(rr.entry)} 대비 +${formatWon(rr.reward1)}`}
+                        sub={`현재가 대비 ${formatSignedWon(rr.current?.reward1)}`}
                         color="#059669"
                       />
                       <StatRow
                         label="2차 목표 (1.414)"
                         value={formatWon(rr.target2)}
-                        sub={`기준 진입 대비 +${formatWon(rr.reward2)}`}
+                        sub={`현재가 대비 ${formatSignedWon(rr.current?.reward2)}`}
                         color="#059669"
                       />
-                      <Box sx={{ p: 1.25, mt: 1, borderRadius: 2, bgcolor: '#ecfdf5', border: '1px solid #a7f3d0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-                        <Box>
-                          <Typography variant="caption" color="#047857" fontWeight={800}>예상 손익비 (1차 목표 기준)</Typography>
-                          <Typography variant="h6" fontWeight={800} color="#047857">
-                            {rr.ratio1 != null ? `1 : ${rr.ratio1.toFixed(2)}` : formatRatio(rr.ratio1)}
-                          </Typography>
-                        </Box>
-                        <Box sx={{ textAlign: 'right' }}>
-                          <Typography variant="caption" color="#047857" fontWeight={700} display="block">2차 목표 기준</Typography>
-                          <Typography variant="body2" fontWeight={800} color="#047857">
-                            {rr.ratio2 != null ? `1 : ${rr.ratio2.toFixed(2)}` : '-'}
-                          </Typography>
-                        </Box>
-                      </Box>
+                      <RiskRewardBox rr={rr} entry={analysis.entry} />
                     </>
                   ) : null}
 
@@ -791,7 +847,7 @@ function ChartToolPage() {
                   ) : null}
 
                   <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1.5, lineHeight: 1.55 }}>
-                    ※ 참고용 기술적 분석이며 투자 권유·매매 신호가 아닙니다. 시세는 최근 일봉 기준으로 지연될 수 있어요.
+                    ※ 참고용 기술적 분석이며 투자 권유·매매 신호가 아닙니다. 시세는 최근 일봉 기준으로 지연될 수 있어요. 자동 분석은 화면에 보이는 봉 수와 관계없이 항상 최근 {ANALYSIS_BARS}봉으로 계산합니다.
                   </Typography>
                 </>
               )}
