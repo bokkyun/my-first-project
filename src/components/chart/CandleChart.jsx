@@ -723,7 +723,7 @@ function CandleChart({
           }
           labelItems.push({
             price: bos.level,
-            text: `${bos.broken ? 'BOS' : 'BOS 대기'} ${fmtPrice(bos.level)}`,
+            text: `${bos.broken ? '돌파선' : '돌파선(대기)'} ${fmtPrice(bos.level)}`,
             color: COLORS.bos,
             bg: COLORS.bos,
             fg: '#1f2937',
@@ -784,13 +784,13 @@ function CandleChart({
     // ── 수동 드로잉 라벨 ──
     for (const d of drawings) {
       if (d.type === 'bos') {
-        drawPillClear(plotRight - 4, yAt(d.price) - 12, 'BOS', COLORS.bos, '#1f2937', 'right');
+        drawPillClear(plotRight - 4, yAt(d.price) - 12, '돌파선', COLORS.bos, '#1f2937', 'right');
       } else if (d.type === 'zone') {
         const left = Math.min(xAt(d.p1.i), xAt(d.p2.i));
         const top = Math.min(yAt(d.p1.price), yAt(d.p2.price));
         const bottom = Math.max(yAt(d.p1.price), yAt(d.p2.price));
         const py = top - 10 > plotTop + 8 ? top - 10 : Math.min(bottom + 10, priceBottom - 8);
-        drawPillClear(clamp(left, plotLeft, plotRight) + 3, py, 'Entry Long', COLORS.entry, '#fff', 'left');
+        drawPillClear(clamp(left, plotLeft, plotRight) + 3, py, '매수 구간', COLORS.entry, '#fff', 'left');
       } else if (d.type === 'fib') {
         const low = Math.min(d.p1.price, d.p2.price);
         const high = Math.max(d.p1.price, d.p2.price);
@@ -1051,7 +1051,7 @@ function CandleChart({
       <canvas
         ref={canvasRef}
         role="img"
-        aria-label="일봉 캔들차트와 프라이스 액션 분석 오버레이"
+        aria-label="일봉 캔들차트와 자동 분석 표시"
         style={{
           width: '100%',
           height: '100%',

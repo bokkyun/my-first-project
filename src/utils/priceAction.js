@@ -232,6 +232,8 @@ function buildChannel(candles, pivots, trend) {
  * BOS (Break of Structure): 스윙 고점을 종가로 돌파한 가장 최근 사건
  * 돌파한 스윙 고점이 없으면 아직 안 깨진 최근 스윙 고점을 '대기 저항'으로 돌려줍니다.
  */
+const BOS_VALID_BARS = 45; // 돌파를 유효하게 보는 기간
+
 function detectBos(candles, pivots) {
   const n = candles.length;
   const confirmBars = 3;
@@ -245,14 +247,15 @@ function detectBos(candles, pivots) {
       }
     }
   }
-  if (events.length > 0) {
-    events.sort((a, b) => (b.breakIndex - a.breakIndex) || (b.pivotIndex - a.pivotIndex));
-    const best = events[0];
-    const recentEnough = best.breakIndex >= n - 1 - 45;
-    const stillHolding = candles[n - 1].close >= best.level * 0.995;
-    if (recentEnough && stillHolding) {
-      return { ...best, broken: true };
-    }
+  // 돌파 뒤 매수 구간으로 눌려 내려온 것은 정상 흐름이므로 '돌파'를 유지한다.
+  // 돌파 직전 눌림의 저점 아래로 종가가 내려가면 그때 무효로 본다.
+  events.sort((a, b) => (b.breakIndex - a.breakIndex) || (b.pivotIndex - a.pivotIndex));
+  for (const ev of events) {
+    if (ev.breakIndex < n - 1 - BOS_VALID_BARS) break;
+    const baseLow = candles[argMin(candles, ev.pivotIndex, ev.breakIndex - 1, 'low')].low;
+    let intact = true;
+    for (let i = ev.breakIndex; i < n; i += 1) if (candles[i].close < baseLow) { intact = false; break; }
+    if (intact) return { ...ev, broken: true };
   }
   // 아직 돌파되지 않은 최근 스윙 고점 (현재가 위)
   const lastClose = candles[n - 1].close;
@@ -651,7 +654,7 @@ export function analyzePriceAction(candles) {
       endIndex: n - 1,
       lowIndex: lowIdx,
       confirmed: true,
-      label: 'Entry Long',
+      label: '매수 구간',
     };
   } else if (fib) {
     // BOS 대기 중에는 진입 구간이 아니라 '관심 구간'으로만 보여줌
@@ -769,4 +772,34 @@ export function evaluateEntryLong(analysis, { tolerance = ENTRY_ZONE_TOLERANCE, 
   out.inWatchZone = Boolean(inZone && !entry.confirmed);
   out.qualifies = Boolean(out.inEntryZone && rr1 != null && rr1 >= minRr1);
   return out;
+}
+
+/**
+ * 차트 전략(돌파 → 눌림 → 손익비)에 지금 가격이 맞는지 쉬운 말로 풀어 준다.
+ * state: 'fit' 조건 충족 | 'waitBreak' 돌파 전 | 'waitPullback' 눌림 대기 | 'lowReward' 손익비 부족
+ *        | 'weak' 구간 아래로 밀림 | 'broken' 손절가 아래 | 'done' 목표 도달
+ * buyZone: 돌파가 확인된 경우에만, 손익비 기준까지 만족하는 가격 범위
+ */
+export function buildStrategyGuide(analysis, { minRr1 = ENTRY_MIN_RR1 } = {}) {
+  const rr = analysis?.riskReward;
+  const { entry, bos, currentPrice: price } = analysis || {};
+  if (!rr?.current || !entry || !bos) return null;
+  // 손익비 = (목표 - 매수가) / (매수가 - 손절) 이 minRr1 이상이 되는 가장 높은 매수가
+  const maxPrice = (rr.target1 + minRr1 * rr.stop) / (1 + minRr1);
+  const top = Math.min(entry.high, maxPrice);
+  const buyZone = entry.confirmed && top > entry.low
+    ? { low: roundPrice(entry.low), high: Math.floor(top) }
+    : null;
+  const brokeOut = Boolean(bos.broken);
+  const inZone = brokeOut && price >= entry.low && price <= entry.high;
+  const goodRr = rr.current.state === 'ok' && rr.current.ratio1 >= minRr1;
+  let state;
+  if (rr.current.state === 'belowStop') state = 'broken';
+  else if (rr.current.state === 'pastTarget') state = 'done';
+  else if (!brokeOut) state = 'waitBreak';
+  else if (price < entry.low) state = 'weak';
+  else if (inZone && goodRr) state = 'fit';
+  else if (!buyZone || price <= entry.high) state = 'lowReward';
+  else state = 'waitPullback';
+  return { state, brokeOut, inZone, goodRr, buyZone, breakLevel: bos.level, stop: rr.stop, ratio: rr.current.ratio1, minRr1 };
 }

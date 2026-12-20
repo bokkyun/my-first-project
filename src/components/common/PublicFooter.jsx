@@ -44,7 +44,7 @@ function PublicFooter() {
               </Typography>
               {[
                 { label: '캘린더(참고 일정)', to: '/' },
-                { label: '프라이스 액션 차트 분석', to: '/chart-tool' },
+                { label: '차트 분석기', to: '/chart-tool' },
                 { label: 'MoneyCal 소개', to: '/intro' },
                 { label: '서비스 소개', to: '/about' },
                 { label: '로그인', to: '/login' },
