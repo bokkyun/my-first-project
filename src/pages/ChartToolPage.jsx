@@ -23,6 +23,7 @@ import SearchIcon from '@mui/icons-material/Search';
 import TrendingDownIcon from '@mui/icons-material/TrendingDown';
 import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import UndoIcon from '@mui/icons-material/Undo';
+import BuyGuideCard from '../components/chart/BuyGuideCard';
 import CandleChart from '../components/chart/CandleChart';
 import PublicFooter from '../components/common/PublicFooter';
 import {
@@ -406,6 +407,9 @@ function ChartToolPage() {
             추세 채널 · BOS · 되돌림 진입 구간(Entry Long) · 🚩 Bull Flag·삼각수렴 · 피보나치 목표가를 자동으로 표시하고, 직접 그릴 수도 있어요.
           </Typography>
         </Box>
+
+        {/* 한눈에 보는 매수 가이드 (쉬운 한국어 요약) */}
+        <BuyGuideCard stock={stock} analysis={analysis} entryEval={entryEval} />
 
         {/* 종목 검색 + 빠른 선택 */}
         <Paper elevation={0} sx={{ p: { xs: 1.5, md: 2 }, borderRadius: 3, mb: 2, border: '1px solid #e2e8f0', bgcolor: 'white' }}>

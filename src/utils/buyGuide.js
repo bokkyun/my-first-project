@@ -1,0 +1,166 @@
+import { formatRatio, formatWon } from './priceAction';
+
+/**
+ * 한눈에 보는 매수 가이드 계산 로직 (순수 함수)
+ * analyzePriceAction / evaluateEntryLong 결과를 쉬운 한국어 문장과 숫자로 바꾼다.
+ * 화면(BuyGuideCard.jsx)은 이 반환값을 그대로 그리기만 한다.
+ */
+
+/** (to - from) / from × 100 */
+function pctDiff(from, to) {
+  if (!Number.isFinite(from) || !Number.isFinite(to) || from === 0) return null;
+  return ((to - from) / from) * 100;
+}
+
+/** 부호가 있는 퍼센트 (예: +12.3%, -8.2%) */
+function fmtPct(value) {
+  if (!Number.isFinite(value)) return '-';
+  const sign = value > 0 ? '+' : value < 0 ? '-' : '';
+  return `${sign}${Math.abs(value).toFixed(1)}%`;
+}
+
+/** 현재가가 매수 구간보다 위/아래인지 쉬운 말로 */
+function zoneGapText(price, low, high) {
+  if (!Number.isFinite(price) || !Number.isFinite(low) || !Number.isFinite(high)) return '';
+  if (price > high) {
+    const gap = Math.abs(pctDiff(price, high));
+    return `현재가보다 ${gap.toFixed(1)}% 낮은 자리`;
+  }
+  if (price < low) {
+    const gap = pctDiff(price, low);
+    return `현재가보다 ${gap.toFixed(1)}% 높은 자리`;
+  }
+  return '현재가가 구간 안에 있어요';
+}
+
+/**
+ * @returns {null | {
+ *   price: number,
+ *   tone: 'good' | 'wait' | 'warn' | 'watch' | 'stop',
+ *   headline: string,
+ *   explain: string,
+ *   zone: { tag: string | null, value: string, sub: string },
+ *   stop: { value: string, sub: string },
+ *   target: { value: string, sub: string },
+ *   rr: { tone: 'rrGood' | 'rrMid' | 'rrBad', value: string, sub: string },
+ * }}
+ */
+export function buildBuyGuide(analysis, entryEval) {
+  if (!analysis) return null;
+
+  const price = analysis.currentPrice;
+  const entry = analysis.entry || null;
+  const low = Number.isFinite(entry?.low) ? entry.low : null;
+  const high = Number.isFinite(entry?.high) ? entry.high : null;
+  const confirmed = Boolean(entry?.confirmed);
+  const stop = Number.isFinite(analysis.stop) ? analysis.stop : null;
+  const rr = analysis.riskReward || null;
+  const cur = rr?.current || null;
+  const belowStop = cur?.state === 'belowStop';
+  const pastTarget = cur?.state === 'pastTarget';
+  const inEntryZone = Boolean(entryEval?.inEntryZone);
+
+  // ── 한 줄 결론 ──
+  let tone = 'watch';
+  let headline = '👀 아직 추세 돌파 전 · 돌파 확인 후 눌림목 대기';
+  let explain = '아직 추세를 돌파하지 않아 진입 신호는 아니에요. 돌파가 확인된 뒤 이 구간 부근까지 눌려올 때 사는 게 좋아요.';
+
+  if (!entry) {
+    headline = '👀 매수 구간을 계산할 데이터가 부족해요';
+    explain = '차트 데이터가 더 쌓이면 가장 효율적인 매수 구간을 알려드릴게요.';
+  } else if (belowStop) {
+    tone = 'stop';
+    headline = '🛑 손절 기준 아래 · 지금은 관망 권장';
+    explain = `지금 가격이 손절 기준(${formatWon(stop)}) 아래로 내려왔어요. 지금 사면 손실이 커지기 쉬우니 지켜보는 게 좋아요.`;
+  } else if (inEntryZone) {
+    tone = 'good';
+    headline = '🟢 지금 매수 효율 구간 안입니다';
+    const extra = [
+      Number.isFinite(pctDiff(price, stop)) ? `손절까지 ${fmtPct(pctDiff(price, stop))}` : '',
+      rr && Number.isFinite(rr.target1) ? `1차 목표까지 ${fmtPct(pctDiff(price, rr.target1))}` : '',
+    ].filter(Boolean).join(', ');
+    explain = `지금 가격이 가장 효율적인 매수 구간(${formatWon(low)}~${formatWon(high)}) 안에 있어요.${extra ? ` 여기서 사면 ${extra}예요.` : ''}`;
+  } else if (confirmed && price > high) {
+    tone = 'wait';
+    headline = '⏳ 돌파 후 상승 중 · 눌림목 대기';
+    explain = `이미 돌파하고 오르는 중이라 지금은 가격이 부담스러워요. ${formatWon(low)}~${formatWon(high)} 구간까지 눌려올 때를 기다리세요.`;
+  } else if (confirmed && price < low) {
+    tone = 'warn';
+    headline = '⚠️ 진입 구간 아래 이탈 · 지지 확인 필요';
+    explain = `가격이 매수 구간 아래로 내려왔어요. 손절 기준(${formatWon(stop)}) 위에서 지지가 확인될 때까지는 서두르지 마세요.`;
+  } else {
+    explain = `아직 돌파 전이라 진입 신호는 아니에요. 돌파가 확인된 뒤 ${formatWon(low)}~${formatWon(high)} 부근까지 눌려올 때 사는 게 좋아요.`;
+  }
+
+  // ── 1. 가장 효율적인 매수 구간 ──
+  let zoneTag = null;
+  let zoneSub = '구간을 계산하지 못했어요';
+  if (entry) {
+    if (inEntryZone) {
+      zoneSub = '현재가가 구간 안에 있어요 · 지금 사기 좋은 자리';
+    } else if (!confirmed) {
+      zoneTag = '돌파 확인 후 이 부근';
+      zoneSub = `돌파 확인 후 이 구간 부근에서 매수 · ${zoneGapText(price, low, high)}`;
+    } else if (price > high) {
+      zoneSub = `${zoneGapText(price, low, high)} · 이 구간까지 눌림목 대기`;
+    } else {
+      zoneSub = `${zoneGapText(price, low, high)} · 이 구간을 회복해야 진입`;
+    }
+  }
+
+  // ── 2. 손절 기준 ──
+  let stopSub = '손절가를 계산하지 못했어요';
+  if (stop != null) {
+    if (belowStop) {
+      stopSub = '현재가가 이미 손절 기준 아래예요';
+    } else {
+      stopSub = `${confirmed ? '' : '관심 구간 기준 · '}현재가 대비 ${fmtPct(pctDiff(price, stop))}`;
+    }
+  }
+
+  // ── 3. 목표 가격 ──
+  let targetSub = '목표가를 계산하지 못했어요';
+  if (rr && Number.isFinite(rr.entry) && Number.isFinite(rr.target1) && Number.isFinite(rr.target2)) {
+    const p1 = pctDiff(rr.entry, rr.target1);
+    const p2 = pctDiff(rr.entry, rr.target2);
+    targetSub = `${pastTarget ? '이미 1차 목표를 넘었어요 · ' : ''}매수 구간에서 사면 ${fmtPct(p1)} ~ ${fmtPct(p2)}`;
+  }
+
+  // ── 4. 기대 손익비 ──
+  const ratio1 = Number.isFinite(rr?.ratio1) ? rr.ratio1 : null;
+  const rrTone = ratio1 == null
+    ? 'rrMid'
+    : ratio1 >= 1.5
+      ? 'rrGood'
+      : ratio1 >= 1
+        ? 'rrMid'
+        : 'rrBad';
+  const rrSub = ratio1 != null
+    ? `1원 손실 위험 대비 ${ratio1.toFixed(2)}원 기대 수익`
+    : '손익비를 계산하지 못했어요';
+
+  return {
+    price,
+    tone,
+    headline,
+    explain,
+    zone: {
+      tag: zoneTag,
+      value: entry ? `${formatWon(low)} ~ ${formatWon(high)}` : '-',
+      sub: zoneSub,
+    },
+    stop: {
+      value: stop != null ? formatWon(stop) : '-',
+      sub: stopSub,
+    },
+    target: {
+      value: rr ? `${formatWon(rr.target1)} ~ ${formatWon(rr.target2)}` : '-',
+      sub: targetSub,
+    },
+    rr: {
+      tone: rrTone,
+      value: ratio1 != null ? formatRatio(ratio1) : '-',
+      sub: rrSub,
+    },
+  };
+}

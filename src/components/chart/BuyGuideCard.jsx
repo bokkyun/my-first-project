@@ -1,0 +1,186 @@
+import { Box, Paper, Typography } from '@mui/material';
+import { buildBuyGuide } from '../../utils/buyGuide';
+import { formatWon } from '../../utils/priceAction';
+
+/**
+ * 한눈에 보는 매수 가이드 카드
+ * - BOS·Entry Long·피보나치·손익비 같은 용어를 몰라도
+ *   "지금 얼마에 사는 게 제일 효율적인지"를 한 화면에서 알 수 있게 요약한다.
+ * - 모든 숫자는 analyzePriceAction / evaluateEntryLong 계산값을 그대로 쓴다 (buildBuyGuide).
+ */
+
+const TONES = {
+  good: { bg: '#ecfdf5', border: '#a7f3d0', accent: '#047857', body: '#065f46' },
+  wait: { bg: '#fffbeb', border: '#fde68a', accent: '#b45309', body: '#92400e' },
+  warn: { bg: '#fff7ed', border: '#fed7aa', accent: '#c2410c', body: '#9a3412' },
+  watch: { bg: '#f1f5f9', border: '#cbd5e1', accent: '#475569', body: '#334155' },
+  stop: { bg: '#fef2f2', border: '#fecaca', accent: '#b91c1c', body: '#991b1b' },
+};
+
+const BOX_TONES = {
+  zone: { bg: '#faf5ff', border: '#e9d5ff', accent: '#7e22ce' },
+  stop: { bg: '#fef2f2', border: '#fecaca', accent: '#b91c1c' },
+  target: { bg: '#ecfdf5', border: '#a7f3d0', accent: '#047857' },
+  rrGood: { bg: '#ecfdf5', border: '#a7f3d0', accent: '#047857' },
+  rrMid: { bg: '#fffbeb', border: '#fde68a', accent: '#b45309' },
+  rrBad: { bg: '#fef2f2', border: '#fecaca', accent: '#b91c1c' },
+};
+
+function GuideBox({ label, value, sub, tone, tag }) {
+  return (
+    <Box
+      sx={{
+        p: { xs: 1, sm: 1.25 },
+        borderRadius: 2,
+        bgcolor: tone.bg,
+        border: `1px solid ${tone.border}`,
+        minWidth: 0,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 0.3,
+      }}
+    >
+      <Typography sx={{ fontSize: '0.72rem', fontWeight: 800, color: tone.accent, lineHeight: 1.3, wordBreak: 'keep-all' }}>
+        {label}
+      </Typography>
+      {tag ? (
+        <Typography
+          component="span"
+          sx={{
+            alignSelf: 'flex-start',
+            px: 0.7,
+            py: 0.05,
+            borderRadius: 1,
+            bgcolor: tone.border,
+            color: tone.accent,
+            fontSize: '0.65rem',
+            fontWeight: 800,
+            lineHeight: 1.35,
+          }}
+        >
+          {tag}
+        </Typography>
+      ) : null}
+      <Typography
+        sx={{
+          fontSize: { xs: '0.95rem', sm: '1.05rem', md: '1.12rem' },
+          fontWeight: 800,
+          color: '#0f172a',
+          lineHeight: 1.3,
+          wordBreak: 'keep-all',
+          letterSpacing: '-0.01em',
+        }}
+      >
+        {value}
+      </Typography>
+      {sub ? (
+        <Typography sx={{ fontSize: '0.72rem', color: '#475569', lineHeight: 1.4, wordBreak: 'keep-all' }}>
+          {sub}
+        </Typography>
+      ) : null}
+    </Box>
+  );
+}
+
+export default function BuyGuideCard({ stock, analysis, entryEval }) {
+  const guide = buildBuyGuide(analysis, entryEval);
+  if (!guide) return null;
+
+  const tone = TONES[guide.tone] || TONES.watch;
+
+  return (
+    <Paper
+      elevation={0}
+      sx={{
+        p: { xs: 1.25, sm: 1.5, md: 1.75 },
+        mb: 2,
+        borderRadius: 3,
+        border: '1px solid #e2e8f0',
+        bgcolor: 'white',
+      }}
+    >
+      <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap', mb: 1 }}>
+        <Typography sx={{ fontWeight: 800, fontSize: { xs: '0.98rem', md: '1.08rem' }, lineHeight: 1.25 }}>
+          💡 한눈에 보는 매수 가이드
+        </Typography>
+        <Typography variant="caption" color="text.secondary" fontWeight={700}>
+          {stock?.name}{stock?.code ? ` (${stock.code})` : ''} · 현재가 {formatWon(guide.price)}
+        </Typography>
+      </Box>
+
+      {/* 한 줄 결론 배너 */}
+      <Box
+        sx={{
+          p: { xs: 1.1, sm: 1.4 },
+          borderRadius: 2,
+          bgcolor: tone.bg,
+          border: `1.5px solid ${tone.border}`,
+          mb: { xs: 1, sm: 1.25 },
+        }}
+      >
+        <Typography
+          sx={{
+            fontWeight: 800,
+            color: tone.accent,
+            fontSize: { xs: '1rem', sm: '1.12rem', md: '1.22rem' },
+            lineHeight: 1.3,
+            wordBreak: 'keep-all',
+          }}
+        >
+          {guide.headline}
+        </Typography>
+        <Typography
+          sx={{
+            color: tone.body,
+            fontSize: { xs: '0.78rem', sm: '0.85rem' },
+            fontWeight: 600,
+            lineHeight: 1.45,
+            mt: 0.4,
+            wordBreak: 'keep-all',
+          }}
+        >
+          {guide.explain}
+        </Typography>
+      </Box>
+
+      {/* 4가지 핵심 숫자 */}
+      <Box
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(4, minmax(0, 1fr))' },
+          gap: { xs: 0.75, sm: 1 },
+        }}
+      >
+        <GuideBox
+          label="가장 효율적인 매수 구간"
+          tone={BOX_TONES.zone}
+          tag={guide.zone.tag}
+          value={guide.zone.value}
+          sub={guide.zone.sub}
+        />
+        <GuideBox
+          label="손절 기준 (이 아래면 정리)"
+          tone={BOX_TONES.stop}
+          value={guide.stop.value}
+          sub={guide.stop.sub}
+        />
+        <GuideBox
+          label="목표 가격 (1차 ~ 2차)"
+          tone={BOX_TONES.target}
+          value={guide.target.value}
+          sub={guide.target.sub}
+        />
+        <GuideBox
+          label="기대 손익비"
+          tone={BOX_TONES[guide.rr.tone] || BOX_TONES.rrMid}
+          value={guide.rr.value}
+          sub={guide.rr.sub}
+        />
+      </Box>
+
+      <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1, fontSize: '0.7rem', lineHeight: 1.45 }}>
+        ※ 참고용 기술적 분석이며 투자 권유·매매 신호가 아닙니다. 손익비는 매수 구간 중간값에서 1주로 샀을 때 기준(수수료·세금 제외)이에요.
+      </Typography>
+    </Paper>
+  );
+}
