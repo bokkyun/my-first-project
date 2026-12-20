@@ -1,6 +1,6 @@
 import { Box, Paper, Typography } from '@mui/material';
 import { buildBuyGuide } from '../../utils/buyGuide';
-import { formatWon } from '../../utils/priceAction';
+import { buildViewGuide, formatWon } from '../../utils/priceAction';
 
 /**
  * 한눈에 보는 매수 가이드 카드
@@ -143,6 +143,13 @@ export default function BuyGuideCard({ stock, analysis, entryEval }) {
         </Typography>
       </Box>
 
+      {/* 한 줄 보는 법 */}
+      <Box sx={{ px: 1, py: 0.6, borderRadius: 1.5, bgcolor: '#fffbeb', border: '1px solid #fde68a', mb: { xs: 1, sm: 1.25 } }}>
+        <Typography sx={{ fontSize: { xs: '0.74rem', sm: '0.78rem' }, fontWeight: 800, color: '#92400e', lineHeight: 1.45, wordBreak: 'keep-all' }}>
+          {buildViewGuide(analysis)}
+        </Typography>
+      </Box>
+
       {/* 4가지 핵심 숫자 */}
       <Box
         sx={{
@@ -165,7 +172,7 @@ export default function BuyGuideCard({ stock, analysis, entryEval }) {
           sub={guide.stop.sub}
         />
         <GuideBox
-          label="목표 가격 (1차 ~ 2차)"
+          label="목표 가격 (1차·2차 익절)"
           tone={BOX_TONES.target}
           value={guide.target.value}
           sub={guide.target.sub}

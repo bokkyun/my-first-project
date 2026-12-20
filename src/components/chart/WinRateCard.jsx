@@ -7,10 +7,10 @@ import { Box, Paper, Typography } from '@mui/material';
  */
 
 const ROWS = [
-  { key: 'tp1', label: 'TP1', color: '#059669' },
-  { key: 'tp2', label: 'TP2', color: '#ea580c' },
-  { key: 'tp3', label: 'TP3', color: '#7e22ce' },
-  { key: 'sl', label: 'SL', color: '#dc2626' },
+  { key: 'tp1', label: '1차 익절', color: '#059669' },
+  { key: 'tp2', label: '2차 익절', color: '#ea580c' },
+  { key: 'tp3', label: '3차 익절', color: '#7e22ce' },
+  { key: 'sl', label: '손절', color: '#dc2626' },
 ];
 
 function pctOf(count, total) {
@@ -59,12 +59,12 @@ export default function WinRateCard({ backtest, dense = false }) {
             최근 기간 내 동일 조건 신호 없음 (200봉으로 늘려 확인)
           </Typography>
           <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5, lineHeight: 1.45, wordBreak: 'keep-all' }}>
-            이 종목 일봉에서 BOS 돌파 후 Entry Long 구간으로 들어온 과거 신호가 아직 없어요.
+            이 종목 일봉에서 매입 돌파 기준선을 돌파한 뒤 매수 추천 구간으로 들어온 과거 신호가 아직 없어요.
           </Typography>
         </Box>
       ) : (
         <>
-          {/* WIN RATE 헤드라인 */}
+          {/* 1차 익절 승률 헤드라인 */}
           <Box
             sx={{
               p: 1.25,
@@ -75,7 +75,7 @@ export default function WinRateCard({ backtest, dense = false }) {
             }}
           >
             <Typography variant="caption" sx={{ fontWeight: 800, color: '#047857', display: 'block', letterSpacing: '0.01em' }}>
-              WIN RATE (TP1 기준)
+              1차 익절 승률
             </Typography>
             <Typography
               component="div"
@@ -97,7 +97,7 @@ export default function WinRateCard({ backtest, dense = false }) {
             </Typography>
           </Box>
 
-          {/* TP1 / TP2 / TP3 / SL 도달 건수·비율 프로그레스 바 */}
+          {/* 1차·2차·3차 익절 / 손절 도달 건수·비율 프로그레스 바 */}
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.9 }}>
             {ROWS.map((row) => {
               const count = backtest[row.key] || 0;
@@ -151,7 +151,7 @@ export default function WinRateCard({ backtest, dense = false }) {
         display="block"
         sx={{ mt: 0.35, fontSize: '0.67rem', lineHeight: 1.5, wordBreak: 'keep-all' }}
       >
-        신호: BOS 돌파 후 Entry Long 구간 종가 진입 · ENTRY는 구간 중간값 · SL은 구간 저점−ATR×0.5 · 목표는 피보나치 1.272 / 1.414 / 1.618 확장 · 한 봉에서 SL·목표가가 겹치면 SL 먼저 도달로 계산 · SL 도달은 목표 도달 이후의 경우도 포함
+        신호: 매입 돌파 기준선 돌파 후 매수 추천 구간 종가 진입 · 매수가는 구간 중간값 · 손절가는 구간 저점−평균 변동폭×0.5 · 목표는 피보나치 1.272 / 1.414 / 1.618 확장 · 한 봉에서 손절·목표가가 겹치면 손절 먼저 도달로 계산 · 손절 도달은 목표 도달 이후의 경우도 포함
       </Typography>
     </Paper>
   );

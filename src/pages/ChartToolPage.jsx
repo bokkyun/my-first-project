@@ -31,6 +31,7 @@ import {
   ANALYSIS_BARS,
   analyzePriceAction,
   buildTpPlan,
+  buildViewGuide,
   evaluateEntryLong,
   formatRatio,
   formatWon,
@@ -55,7 +56,7 @@ const PERIODS = [
 const TOOLS = [
   { key: 'select', label: '선택/이동', hint: '차트 위에서 크로스헤어로 시가·고가·저가·종가와 거래량을 확인하세요.' },
   { key: 'channel', label: '추세 채널', hint: '평행 채널의 기준이 될 두 점을 차례로 눌러 주세요. 채널 폭은 캔들 고저에 맞춰 자동으로 그려집니다.' },
-  { key: 'bos', label: 'BOS 수평선', hint: 'BOS를 표시할 가격 위치를 차트에서 한 번 눌러 주세요.' },
+  { key: 'bos', label: '매입 돌파 기준선', hint: '매입 돌파 기준선을 표시할 가격 위치를 차트에서 한 번 눌러 주세요.' },
   { key: 'zone', label: '매물대/진입 박스', hint: '박스를 끌어서 그리거나, 두 점을 차례로 눌러 주세요.' },
   { key: 'fib', label: '피보나치', hint: '저점이 될 점 → 고점이 될 점 순서로 두 점을 눌러 주세요. (0 / 0.786 / 1 / 1.272 / 1.414)' },
 ];
@@ -71,24 +72,24 @@ const ENTRY_CHIP_CONCURRENCY = 4;
 
 const LEGEND_ITEMS = [
   { color: '#3b82f6', label: '추세 채널 (상단·중심·하단)' },
-  { color: '#f59e0b', label: 'BOS (구조 돌파)' },
-  { color: '#a855f7', label: 'Entry Long (돌파 후 진입 구간) · 관심 구간 (돌파 전)' },
-  { color: '#22d3ee', label: '🚩 Bull Flag·삼각수렴 (상단 시안 · 하단 주황)' },
+  { color: '#f59e0b', label: '매입 돌파 기준선 (구조 돌파)' },
+  { color: '#a855f7', label: '매수 추천 구간 (돌파 후 진입 구간) · 관심 구간 (돌파 전)' },
+  { color: '#22d3ee', label: '🚩 상승 깃발·삼각수렴 (상단 시안 · 하단 주황)' },
   { color: '#34d399', label: '피보나치 목표 (1.272~1.414)' },
   { color: '#f87171', label: '손절가 (추세 이탈)' },
 ];
 
-// 🎯 TP1~3 · 승률 모드 범례 (ENTRY 청록 · SL 빨강 · TP1 초록 · TP2 주황 · TP3 보라)
+// 🎯 1~3차 익절 · 승률 모드 범례 (매수가 청록 · 손절가 빨강 · 1차 익절 초록 · 2차 익절 주황 · 3차 익절 보라)
 const TP_LEGEND_ITEMS = [
   { color: '#3b82f6', label: '추세 채널' },
-  { color: '#f59e0b', label: 'BOS (구조 돌파)' },
-  { color: '#22d3ee', label: '🚩 Bull Flag·삼각수렴' },
-  { color: '#0d9488', label: 'ENTRY (진입)' },
-  { color: '#dc2626', label: 'SL (손절)' },
-  { color: '#059669', label: 'TP1 (1.272)' },
-  { color: '#ea580c', label: 'TP2 (1.414)' },
-  { color: '#7e22ce', label: 'TP3 (1.618)' },
-  { color: '#16a34a', label: '▲ BUY 시그널 · 도달 배지(TP1~3·SL)' },
+  { color: '#f59e0b', label: '매입 돌파 기준선 (구조 돌파)' },
+  { color: '#22d3ee', label: '🚩 상승 깃발·삼각수렴' },
+  { color: '#0d9488', label: '매수가 (진입 가격)' },
+  { color: '#dc2626', label: '손절가' },
+  { color: '#059669', label: '1차 익절 (1.272)' },
+  { color: '#ea580c', label: '2차 익절 (1.414)' },
+  { color: '#7e22ce', label: '3차 익절 (1.618)' },
+  { color: '#16a34a', label: '▲ 매수 시그널 · 도달 배지(1~3차 익절·손절)' },
 ];
 
 /** 부호를 붙인 금액 (예: +748원, -1,647원) */
@@ -108,7 +109,7 @@ function RiskRewardBox({ rr, entry }) {
   const now = rr.current;
   const ok = now?.state === 'ok';
   const tone = RR_TONES[ok && now.ratio1 >= 1.5 ? 'good' : ok && now.ratio1 >= 1 ? 'mid' : 'bad'];
-  const zoneName = entry?.confirmed ? '진입 구간' : '관심 구간';
+  const zoneName = entry?.confirmed ? '매수 추천 구간' : '관심 구간';
   return (
     <Box sx={{ p: 1.25, mt: 1, borderRadius: 2, bgcolor: tone.bg, border: `1px solid ${tone.border}` }}>
       <Typography variant="caption" color={tone.text} fontWeight={800} display="block">
@@ -128,12 +129,12 @@ function RiskRewardBox({ rr, entry }) {
         <Typography variant="body2" fontWeight={800} color={tone.text}>
           {now?.state === 'belowStop'
             ? '이미 손절가 아래라 이 계획은 유효하지 않습니다.'
-            : '이미 1차 목표가에 도달해 손익비를 계산하지 않습니다.'}
+            : '이미 1차 익절 목표에 도달해 손익비를 계산하지 않습니다.'}
         </Typography>
       )}
       <Divider sx={{ my: 0.75 }} />
       <Typography variant="caption" color="text.secondary" display="block">
-        {zoneName} 중간값({formatWon(rr.entry)})에서 산다면 {formatRatio(rr.ratio1)} · 2차 목표까지 {formatRatio(rr.ratio2)}
+        {zoneName} 중간값({formatWon(rr.entry)})에서 산다면 {formatRatio(rr.ratio1)} · 2차 익절 목표까지 {formatRatio(rr.ratio2)}
       </Typography>
       <Typography variant="caption" color="text.secondary" display="block">
         손익비 = 틀렸을 때 잃는 돈 1원당 맞았을 때 버는 돈 (1주, 수수료·세금 제외)
@@ -411,6 +412,7 @@ function ChartToolPage() {
   const activeTool = TOOLS.find((t) => t.key === tool) || TOOLS[0];
 
   const signalDateLabel = signalInfo.date ? signalInfo.date.slice(5).replace('-', '/') : '';
+  const viewGuide = analysis ? buildViewGuide(analysis) : '';
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: '100vh', bgcolor: '#f1f5f9' }}>
@@ -429,7 +431,7 @@ function ChartToolPage() {
               </Typography>
             </Box>
             <Chip
-              label="BOS · 피보나치 차트 분석"
+              label="매입 돌파 · 피보나치 차트 분석"
               size="small"
               sx={{ bgcolor: '#e0f2fe', color: '#0369a1', fontWeight: 800, display: { xs: 'none', sm: 'inline-flex' } }}
             />
@@ -447,7 +449,7 @@ function ChartToolPage() {
             프라이스 액션 차트 분석
           </Typography>
           <Typography variant="caption" color="text.secondary">
-            추세 채널 · BOS · 되돌림 진입 구간(Entry Long) · 🚩 Bull Flag·삼각수렴 · 피보나치 목표가 · 🎯 3단계 익절(TP1~3)과 과거 승률을 자동으로 표시하고, 직접 그릴 수도 있어요.
+            추세 채널 · 매입 돌파 기준선 · 되돌림 매수 추천 구간 · 🚩 상승 깃발·삼각수렴 · 피보나치 목표가 · 🎯 1~3차 익절과 과거 승률을 자동으로 표시하고, 직접 그릴 수도 있어요.
           </Typography>
         </Box>
 
@@ -536,9 +538,9 @@ function ChartToolPage() {
                   const bullFlag = s.entry?.bullFlag || null;
                   const label = `${inEntry ? '🎯 ' : inWatch ? '👀 ' : ''}${bullFlag ? '🚩 ' : ''}${s.name}${s.signalCount ? ` ${s.signalCount}` : ''}`;
                   const chipTitle = [
-                    inEntry ? '돌파 확인 후 Entry Long 진입 구간 안' : '',
+                    inEntry ? '돌파 확인 후 매수 추천 구간 안' : '',
                     inWatch ? '아직 돌파 전 · 관심 구간 안 (진입 신호 아님)' : '',
-                    bullFlag ? `Bull Flag·삼각수렴 패턴 (${bullFlag.status === 'breakout' ? '돌파' : '수렴 중'} · 깃대 +${bullFlag.poleGainPct}%)` : '',
+                    bullFlag ? `상승 깃발·삼각수렴 패턴 (${bullFlag.status === 'breakout' ? '돌파' : '수렴 중'} · 깃대 +${bullFlag.poleGainPct}%)` : '',
                   ].filter(Boolean).join(' · ');
                   return (
                     <Chip
@@ -569,7 +571,7 @@ function ChartToolPage() {
               </Box>
               {signalDateLabel ? (
                 <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.25 }}>
-                  숫자는 {signalDateLabel} KIS 매수 시그널 개수 · 🎯 = 돌파 후 Entry Long 구간 안 · 👀 = 돌파 전 관심 구간 안 · 🚩 = Bull Flag·삼각수렴 패턴
+                  숫자는 {signalDateLabel} KIS 매수 시그널 개수 · 🎯 = 돌파 후 매수 추천 구간 안 · 👀 = 돌파 전 관심 구간 안 · 🚩 = 상승 깃발·삼각수렴 패턴
                   {entryProgressing ? ` (확인 중 ${entryProgress.done}/${entryProgress.total})` : ''}
                 </Typography>
               ) : null}
@@ -657,6 +659,13 @@ function ChartToolPage() {
                   </Box>
                 ))}
               </Box>
+              {viewGuide ? (
+                <Box sx={{ mt: 0.85, px: 1, py: 0.6, borderRadius: 1.5, bgcolor: '#fffbeb', border: '1px solid #fde68a' }}>
+                  <Typography sx={{ fontSize: { xs: '0.73rem', md: '0.78rem' }, fontWeight: 800, color: '#92400e', lineHeight: 1.45, wordBreak: 'keep-all' }}>
+                    {viewGuide}
+                  </Typography>
+                </Box>
+              ) : null}
               <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mt: 1, flexWrap: 'wrap' }}>
                 <Typography variant="caption" color="text.secondary">
                   {data?.sourceLabel || '일봉 데이터'} · 최근 {lastCandle?.date || '-'} 종가 기준
@@ -671,7 +680,7 @@ function ChartToolPage() {
                     onClick={() => setShowTp((v) => !v)}
                     sx={{ borderRadius: 2, fontWeight: 700, textTransform: 'none', fontSize: '0.75rem', py: 0.25 }}
                   >
-                    🎯 TP1~3 · 승률 {showTp ? '끄기' : '켜기'}
+                    🎯 1~3차 익절·승률 {showTp ? '끄기' : '켜기'}
                   </Button>
                   <Button
                     size="small"
@@ -764,7 +773,7 @@ function ChartToolPage() {
             ) : null}
             <Paper elevation={0} sx={{ p: { xs: 1.75, md: 2 }, borderRadius: 3, border: '1px solid #e2e8f0', bgcolor: 'white', position: { lg: 'sticky' }, top: { lg: 76 } }}>
               <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 1 }}>
-                <Typography variant="subtitle1" fontWeight={800}>
+                <Typography variant="subtitle1" fontWeight={800} sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
                   자동 분석 요약
                 </Typography>
                 {analysis ? (
@@ -772,7 +781,7 @@ function ChartToolPage() {
                     {entryEval.inEntryZone ? (
                       <Chip
                         size="small"
-                        label="🎯 Entry Long 구간 안"
+                        label="🎯 매수 추천 구간 안"
                         sx={{ bgcolor: '#f3e8ff', color: '#7e22ce', fontWeight: 800 }}
                       />
                     ) : null}
@@ -792,6 +801,14 @@ function ChartToolPage() {
                   </Box>
                 ) : null}
               </Box>
+
+              {analysis ? (
+                <Box sx={{ mb: 1.25, px: 1, py: 0.6, borderRadius: 1.5, bgcolor: '#fffbeb', border: '1px solid #fde68a' }}>
+                  <Typography sx={{ fontSize: '0.74rem', fontWeight: 800, color: '#92400e', lineHeight: 1.45, wordBreak: 'keep-all' }}>
+                    {viewGuide}
+                  </Typography>
+                </Box>
+              ) : null}
 
               {!analysis ? (
                 <Typography variant="body2" color="text.secondary">
@@ -817,11 +834,11 @@ function ChartToolPage() {
                     <Box sx={{ p: 1.25, mb: 1.25, borderRadius: 2, bgcolor: '#ecfeff', border: '1px solid #a5f3fc' }}>
                       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 0.5, flexWrap: 'wrap' }}>
                         <Typography variant="caption" fontWeight={800} color="#0e7490" sx={{ fontSize: '0.78rem' }}>
-                          🚩 Bull Flag · 삼각수렴
+                          🚩 상승 깃발 · 삼각수렴
                         </Typography>
                         <Chip
                           size="small"
-                          label={analysis.bullFlag.status === 'breakout' ? '🚩 Bull Flag 돌파' : '🚩 Bull Flag 수렴 중'}
+                          label={analysis.bullFlag.status === 'breakout' ? '🚩 상승 깃발 돌파' : '🚩 상승 깃발 수렴 중'}
                           sx={{
                             height: 22,
                             fontWeight: 800,
@@ -858,15 +875,15 @@ function ChartToolPage() {
 
                   {analysis.bos ? (
                     <StatRow
-                      label="BOS 기준선"
+                      label="매입 돌파 기준선"
                       value={formatWon(analysis.bos.level)}
-                      sub={analysis.bos.broken ? '종가로 돌파 완료 — 지지 여부 확인 구간' : `돌파 대기 — 종가가 ${formatWon(analysis.bos.level)} 위로 마감하면 BOS`}
+                      sub={analysis.bos.broken ? '종가로 돌파 완료 — 지지 여부 확인 구간' : `돌파 대기 — 종가가 ${formatWon(analysis.bos.level)} 위로 마감하면 돌파 완료`}
                       color="#b45309"
                     />
                   ) : null}
                   {analysis.entry ? (
                     <StatRow
-                      label={analysis.entry.confirmed ? '진입 구간 (Entry Long)' : '관심 구간 (돌파 전)'}
+                      label={analysis.entry.confirmed ? '매수 추천 구간' : '관심 구간 (돌파 전)'}
                       value={`${formatWon(analysis.entry.low)} ~ ${formatWon(analysis.entry.high)}`}
                       sub={analysis.entry.confirmed
                         ? (entryEval.inEntryZone ? '🎯 돌파 확인 · 현재가가 구간 안' : '돌파 확인 · 현재가는 구간 밖')
@@ -878,27 +895,27 @@ function ChartToolPage() {
                     <StatRow
                       label="손절가 (추세 이탈)"
                       value={formatWon(analysis.stop)}
-                      sub="진입 저점 − ATR×0.5 버퍼"
+                      sub="진입 저점 − 평균 변동폭×0.5 버퍼"
                       color="#dc2626"
                     />
                   ) : null}
                   {rr ? (
                     <>
                       <StatRow
-                        label="1차 목표 (1.272)"
+                        label="1차 익절 목표 (1.272)"
                         value={formatWon(rr.target1)}
                         sub={`현재가 대비 ${formatSignedWon(rr.current?.reward1)}`}
                         color="#059669"
                       />
                       <StatRow
-                        label="2차 목표 (1.414)"
+                        label="2차 익절 목표 (1.414)"
                         value={formatWon(rr.target2)}
                         sub={`현재가 대비 ${formatSignedWon(rr.current?.reward2)}`}
                         color="#059669"
                       />
                       {Number.isFinite(tpPlan?.tp3) ? (
                         <StatRow
-                          label="3차 목표 TP3 (1.618)"
+                          label="3차 익절 목표 (1.618)"
                           value={formatWon(tpPlan.tp3)}
                           sub="3단계 익절 마지막 목표 · 피보나치 1.618 확장"
                           color="#7e22ce"

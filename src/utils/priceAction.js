@@ -478,7 +478,7 @@ export function detectBullFlag(candles) {
 
     return {
       status,
-      statusLabel: status === 'breakout' ? '🚩 Bull Flag 돌파' : '🚩 Bull Flag 수렴 중',
+      statusLabel: status === 'breakout' ? '🚩 상승 깃발 돌파' : '🚩 상승 깃발 수렴 중',
       poleStartIdx: poleStart,
       poleEndIdx: poleEnd,
       poleGainPct: Math.round(gainPct * 10) / 10,
@@ -651,7 +651,7 @@ export function analyzePriceAction(candles) {
       endIndex: n - 1,
       lowIndex: lowIdx,
       confirmed: true,
-      label: 'Entry Long',
+      label: '매수 추천 구간',
     };
   } else if (fib) {
     // BOS 대기 중에는 진입 구간이 아니라 '관심 구간'으로만 보여줌
@@ -757,6 +757,20 @@ export function formatWon(value) {
 export function formatRatio(value) {
   if (!Number.isFinite(value)) return '-';
   return `1 : ${value.toFixed(2)}`;
+}
+
+/**
+ * 차트를 처음 보는 사람도 바로 이해하는 한 줄 보는 법.
+ * 노란선 = 매입 돌파 기준선(BOS), 보라색 박스 = 매수 추천 구간(되돌림 진입 구간)
+ */
+export function buildViewGuide(analysis) {
+  const bos = analysis?.bos || null;
+  const entry = analysis?.entry || null;
+  const waiting = bos ? !bos.broken : Boolean(entry && !entry.confirmed);
+  if (waiting) {
+    return '💡 보는 법: 아직 노란선(매입 돌파선) 돌파 전이라 대기 중 — 돌파 후 보라색 구간 눌림목에서 매수';
+  }
+  return '💡 보는 법: 노란선(매입 돌파선)을 뚫고 올라간 뒤 → 보라색 구간으로 눌릴 때 매수';
 }
 
 // ── Entry Long(되돌림 진입 구간) 판정 ──

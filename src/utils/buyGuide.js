@@ -77,7 +77,7 @@ export function buildBuyGuide(analysis, entryEval) {
     headline = '🟢 지금 매수 효율 구간 안입니다';
     const extra = [
       Number.isFinite(pctDiff(price, stop)) ? `손절까지 ${fmtPct(pctDiff(price, stop))}` : '',
-      rr && Number.isFinite(rr.target1) ? `1차 목표까지 ${fmtPct(pctDiff(price, rr.target1))}` : '',
+      rr && Number.isFinite(rr.target1) ? `1차 익절 목표까지 ${fmtPct(pctDiff(price, rr.target1))}` : '',
     ].filter(Boolean).join(', ');
     explain = `지금 가격이 가장 효율적인 매수 구간(${formatWon(low)}~${formatWon(high)}) 안에 있어요.${extra ? ` 여기서 사면 ${extra}예요.` : ''}`;
   } else if (confirmed && price > high) {
@@ -123,7 +123,7 @@ export function buildBuyGuide(analysis, entryEval) {
   if (rr && Number.isFinite(rr.entry) && Number.isFinite(rr.target1) && Number.isFinite(rr.target2)) {
     const p1 = pctDiff(rr.entry, rr.target1);
     const p2 = pctDiff(rr.entry, rr.target2);
-    targetSub = `${pastTarget ? '이미 1차 목표를 넘었어요 · ' : ''}매수 구간에서 사면 ${fmtPct(p1)} ~ ${fmtPct(p2)}`;
+    targetSub = `${pastTarget ? '이미 1차 익절 목표를 넘었어요 · ' : ''}매수 구간에서 사면 ${fmtPct(p1)} ~ ${fmtPct(p2)}`;
   }
 
   // ── 4. 기대 손익비 ──

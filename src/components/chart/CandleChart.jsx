@@ -39,7 +39,7 @@ const COLORS = {
   crosshair: 'rgba(226, 232, 240, 0.45)',
 };
 
-/** 3단계 익절(TP1~3) 타점 색: ENTRY 청록 · SL 빨강 · TP1 초록 · TP2 주황 · TP3 보라 */
+/** 3단계 익절 타점 색: 매수가 청록 · 손절가 빨강 · 1차 익절 초록 · 2차 익절 주황 · 3차 익절 보라 */
 const TP_COLORS = {
   entry: '#0d9488',
   sl: '#dc2626',
@@ -505,7 +505,7 @@ function CandleChart({
         ctx.strokeRect(Math.round(x1) + 0.5, Math.round(Math.min(ty1, ty2)) + 0.5, x2 - x1, Math.max(1, Math.abs(ty2 - ty1)));
         ctx.restore();
         for (const level of fib.levels) {
-          // TP 모드에서는 1.272·1.414 목표선을 TP1·TP2 색상선으로 대신 그린다
+          // 익절 모드에서는 1.272·1.414 목표선을 1차·2차 익절 색상선으로 대신 그린다
           if (tpActive && (level.ratio === FIB_TARGET_FROM || level.ratio === FIB_TARGET_TO)) continue;
           const y = yAt(level.price);
           const color = COLORS.fib[level.ratio] || COLORS.text;
@@ -521,7 +521,7 @@ function CandleChart({
           ctx.restore();
         }
       }
-      // TP1 · TP2 · TP3 수평 타점선 (초록·주황·보라)
+      // 1차 · 2차 · 3차 익절 수평 타점선 (초록·주황·보라)
       if (tpActive) {
         const startIdx = fib ? fib.startIndex : (entry ? entry.startIndex : count - 1);
         const x1 = clamp(xAt(Math.max(0, startIdx)), plotLeft, plotRight);
@@ -737,11 +737,11 @@ function CandleChart({
       if (fib) {
         // 좁은 화면에서는 목표가만 표시한다 (나머지 가격은 아래 요약에 있음)
         for (const level of fib.levels) {
-          // TP 모드에서는 1.272·1.414 라벨을 TP1·TP2 배지로 대신 보여준다
+          // 익절 모드에서는 1.272·1.414 라벨을 1차·2차 익절 배지로 대신 보여준다
           if (tpOn && (level.ratio === FIB_TARGET_FROM || level.ratio === FIB_TARGET_TO)) continue;
           if (W < 420 && !level.isTarget && !tpOn) continue; // TP 모드에서는 좁은 화면에서도 기준선(0·0.786·1) 이름표를 숨긴다
-          if (W < 420 && tpOn) continue; // 좁은 화면 TP 모드: 가격 이름표는 ENTRY·SL·TP1~3만
-          const name = level.ratio === FIB_TARGET_FROM ? '1차 목표 ' : level.ratio === FIB_TARGET_TO ? '2차 목표 ' : `${fmtRatioLabel(level.ratio)} · `;
+          if (W < 420 && tpOn) continue; // 좁은 화면 익절 모드: 가격 이름표는 매수가·손절가·1~3차 익절만
+          const name = level.ratio === FIB_TARGET_FROM ? '1차 익절 목표 ' : level.ratio === FIB_TARGET_TO ? '2차 익절 목표 ' : `${fmtRatioLabel(level.ratio)} · `;
           labelItems.push({
             price: level.price,
             text: `${name}${fmtPrice(level.price)}`,
@@ -771,7 +771,7 @@ function CandleChart({
           }
           labelItems.push({
             price: bos.level,
-            text: `${bos.broken ? 'BOS' : 'BOS 대기'} ${fmtPrice(bos.level)}`,
+            text: `${bos.broken ? '돌파 완료' : '돌파 시 매입검토'} ${fmtPrice(bos.level)}`,
             color: COLORS.bos,
             bg: COLORS.bos,
             fg: '#1f2937',
@@ -780,13 +780,13 @@ function CandleChart({
         }
       }
       if (tpOn) {
-        // ── 3단계 익절 타점: ENTRY(청록) · SL(빨강) · TP1(초록) · TP2(주황) · TP3(보라) ──
+        // ── 3단계 익절 타점: 매수가(청록) · 손절가(빨강) · 1차 익절(초록) · 2차 익절(주황) · 3차 익절(보라) ──
         const lineFrom = entry ? Math.max(0, entry.startIndex) : count - 1;
         if (Number.isFinite(tpPlan.entry)) {
           drawHLine(lineFrom, tpPlan.entry, TP_COLORS.entry, { dash: [3, 3], width: 1.2 });
           labelItems.push({
             price: tpPlan.entry,
-            text: `ENTRY ${fmtPrice(tpPlan.entry)}`,
+            text: `매수가 ${fmtPrice(tpPlan.entry)}`,
             color: TP_COLORS.entry,
             bg: TP_COLORS.entry,
             fg: '#fff',
@@ -797,7 +797,7 @@ function CandleChart({
           drawHLine(lineFrom, tpPlan.sl, TP_COLORS.sl, { dash: [4, 4], width: 1.2 });
           labelItems.push({
             price: tpPlan.sl,
-            text: `SL ${fmtPrice(tpPlan.sl)}`,
+            text: `손절가 ${fmtPrice(tpPlan.sl)}`,
             color: TP_COLORS.sl,
             bg: TP_COLORS.sl,
             fg: '#fff',
@@ -805,9 +805,9 @@ function CandleChart({
           });
         }
         for (const [price, label, color] of [
-          [tpPlan.tp1, 'TP1', TP_COLORS.tp1],
-          [tpPlan.tp2, 'TP2', TP_COLORS.tp2],
-          [tpPlan.tp3, 'TP3', TP_COLORS.tp3],
+          [tpPlan.tp1, '1차 익절', TP_COLORS.tp1],
+          [tpPlan.tp2, '2차 익절', TP_COLORS.tp2],
+          [tpPlan.tp3, '3차 익절', TP_COLORS.tp3],
         ]) {
           if (!Number.isFinite(price)) continue;
           labelItems.push({
@@ -834,7 +834,7 @@ function CandleChart({
           drawHLine(entry ? Math.max(0, entry.startIndex) : count - 1, stop, COLORS.stop, { dash: [4, 4], width: 1.2 });
           labelItems.push({
             price: stop,
-            text: `손절 ${fmtPrice(stop)}`,
+            text: `손절가 ${fmtPrice(stop)}`,
             color: COLORS.stop,
             bg: COLORS.stop,
             fg: '#450a0a',
@@ -863,14 +863,14 @@ function CandleChart({
         drawPillClear(
           plotRight - 4,
           plotTop + 13,
-          isBreakout ? '🚩 Bull Flag 돌파' : '🚩 Bull Flag 수렴',
+          isBreakout ? '🚩 상승 깃발 돌파' : '🚩 상승 깃발 수렴',
           isBreakout ? '#0891b2' : 'rgba(14, 116, 144, 0.94)',
           '#fff',
           'right',
         );
       }
 
-      // ── 과거 시그널 BUY 화살표 + 도달 배지(TP1·TP2·TP3·SL) ──
+      // ── 과거 시그널 매수 화살표 + 도달 배지(1차익절·2차익절·3차익절·손절) ──
       if (showTp && signals.length > 0) {
         const visibleSignals = signals.filter((s) => s.index >= 0 && s.index < count);
         let lastBuyTextX = -Infinity;
@@ -900,14 +900,14 @@ function CandleChart({
           ctx.closePath();
           ctx.fill();
           ctx.restore();
-          // 캔들이 빽빽한 좁은 화면에서는 글자가 겹치지 않게 일정 간격마다만 BUY 텍스트를 붙인다
-          if (x - lastBuyTextX >= 28) {
+          // 캔들이 빽빽한 좁은 화면에서는 글자가 겹치지 않게 일정 간격마다만 매수 텍스트를 붙인다
+          if (x - lastBuyTextX >= 30) {
             ctx.save();
             ctx.font = `800 9px ${FONT_FAMILY}`;
             ctx.fillStyle = TP_COLORS.buyText;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText('BUY', x, clamp(above ? y - 10 : y + 11, plotTop + 6, priceBottom - 6));
+            ctx.fillText('매수', x, clamp(above ? y - 10 : y + 11, plotTop + 6, priceBottom - 6));
             ctx.restore();
             lastBuyTextX = x;
           }
@@ -915,10 +915,10 @@ function CandleChart({
         const hits = [];
         for (const s of visibleSignals) {
           for (const [key, label, color] of [
-            ['tp1Index', 'TP1', TP_COLORS.tp1],
-            ['tp2Index', 'TP2', TP_COLORS.tp2],
-            ['tp3Index', 'TP3', TP_COLORS.tp3],
-            ['slIndex', 'SL', TP_COLORS.sl],
+            ['tp1Index', '1차익절', TP_COLORS.tp1],
+            ['tp2Index', '2차익절', TP_COLORS.tp2],
+            ['tp3Index', '3차익절', TP_COLORS.tp3],
+            ['slIndex', '손절', TP_COLORS.sl],
           ]) {
             const hi = s[key];
             if (hi != null && hi >= 0 && hi < count) hits.push({ idx: hi, label, color });
@@ -939,13 +939,13 @@ function CandleChart({
     // ── 수동 드로잉 라벨 ──
     for (const d of drawings) {
       if (d.type === 'bos') {
-        drawPillClear(plotRight - 4, yAt(d.price) - 12, 'BOS', COLORS.bos, '#1f2937', 'right');
+        drawPillClear(plotRight - 4, yAt(d.price) - 12, '매입 돌파 기준선', COLORS.bos, '#1f2937', 'right');
       } else if (d.type === 'zone') {
         const left = Math.min(xAt(d.p1.i), xAt(d.p2.i));
         const top = Math.min(yAt(d.p1.price), yAt(d.p2.price));
         const bottom = Math.max(yAt(d.p1.price), yAt(d.p2.price));
         const py = top - 10 > plotTop + 8 ? top - 10 : Math.min(bottom + 10, priceBottom - 8);
-        drawPillClear(clamp(left, plotLeft, plotRight) + 3, py, 'Entry Long', COLORS.entry, '#fff', 'left');
+        drawPillClear(clamp(left, plotLeft, plotRight) + 3, py, '매수 추천 구간', COLORS.entry, '#fff', 'left');
       } else if (d.type === 'fib') {
         const low = Math.min(d.p1.price, d.p2.price);
         const high = Math.max(d.p1.price, d.p2.price);
