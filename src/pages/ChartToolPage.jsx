@@ -28,6 +28,7 @@ import PublicFooter from '../components/common/PublicFooter';
 import {
   ANALYSIS_BARS,
   analyzePriceAction,
+  buildStrategyGuide,
   evaluateEntryLong,
   formatRatio,
   formatWon,
@@ -51,9 +52,9 @@ const PERIODS = [
 const TOOLS = [
   { key: 'select', label: '선택/이동', hint: '차트 위에서 크로스헤어로 시가·고가·저가·종가와 거래량을 확인하세요.' },
   { key: 'channel', label: '추세 채널', hint: '평행 채널의 기준이 될 두 점을 차례로 눌러 주세요. 채널 폭은 캔들 고저에 맞춰 자동으로 그려집니다.' },
-  { key: 'bos', label: 'BOS 수평선', hint: 'BOS를 표시할 가격 위치를 차트에서 한 번 눌러 주세요.' },
-  { key: 'zone', label: '매물대/진입 박스', hint: '박스를 끌어서 그리거나, 두 점을 차례로 눌러 주세요.' },
-  { key: 'fib', label: '피보나치', hint: '저점이 될 점 → 고점이 될 점 순서로 두 점을 눌러 주세요. (0 / 0.786 / 1 / 1.272 / 1.414)' },
+  { key: 'bos', label: '돌파선', hint: '돌파선을 그을 가격 위치를 차트에서 한 번 눌러 주세요.' },
+  { key: 'zone', label: '매수 구간 박스', hint: '박스를 끌어서 그리거나, 두 점을 차례로 눌러 주세요.' },
+  { key: 'fib', label: '목표가 계산(피보나치)', hint: '저점이 될 점 → 고점이 될 점 순서로 두 점을 눌러 주세요. (0 / 0.786 / 1 / 1.272 / 1.414)' },
 ];
 
 const TREND_META = {
@@ -67,10 +68,10 @@ const ENTRY_CHIP_CONCURRENCY = 4;
 
 const LEGEND_ITEMS = [
   { color: '#3b82f6', label: '추세 채널 (상단·중심·하단)' },
-  { color: '#f59e0b', label: 'BOS (구조 돌파)' },
-  { color: '#a855f7', label: 'Entry Long (돌파 후 진입 구간) · 관심 구간 (돌파 전)' },
+  { color: '#f59e0b', label: '돌파선 (넘어야 할 최근 고점)' },
+  { color: '#a855f7', label: '매수 구간 (돌파 후) · 관심 구간 (돌파 전)' },
   { color: '#22d3ee', label: '🚩 Bull Flag·삼각수렴 (상단 시안 · 하단 주황)' },
-  { color: '#34d399', label: '피보나치 목표 (1.272~1.414)' },
+  { color: '#34d399', label: '1차·2차 목표가' },
   { color: '#f87171', label: '손절가 (추세 이탈)' },
 ];
 
@@ -78,6 +79,83 @@ const LEGEND_ITEMS = [
 function formatSignedWon(value) {
   if (!Number.isFinite(value)) return '-';
   return `${value > 0 ? '+' : ''}${formatWon(value)}`;
+}
+
+const GUIDE_VIEW = {
+  fit: { icon: '✅', title: '차트 전략 조건에 맞는 자리', tone: 'good' },
+  waitBreak: { icon: '⏳', title: '아직 기다릴 자리 (돌파 전)', tone: 'mid' },
+  waitPullback: { icon: '⏳', title: '내려오길 기다릴 자리', tone: 'mid' },
+  lowReward: { icon: '⚠️', title: '먹을 것보다 위험이 큰 자리', tone: 'bad' },
+  weak: { icon: '⚠️', title: '매수 구간 아래로 밀린 자리', tone: 'bad' },
+  broken: { icon: '⛔', title: '이 전략은 끝난 자리', tone: 'bad' },
+  done: { icon: '🏁', title: '이미 목표가에 도달한 자리', tone: 'mid' },
+};
+
+const TERMS = [
+  ['돌파선', '최근에 막혔던 고점입니다. 종가가 이 가격을 넘으면 "돌파"라고 봅니다. (전문 용어: BOS)'],
+  ['매수 구간', '돌파하기 직전에 잠깐 눌렸던 가격대입니다. 돌파한 뒤 이 가격까지 다시 내려왔을 때 사는 것이 이 전략입니다. (Entry Long)'],
+  ['손절가', '이 아래로 내려가면 예상이 틀린 것으로 보고 정리하는 가격입니다.'],
+  ['목표가', '최근 오른 폭을 기준으로 계산한 다음 도착 예상 가격입니다. (피보나치 1.272·1.414)'],
+  ['손익비', '틀리면 잃는 돈과 맞으면 버는 돈의 비율입니다. 1 : 1.5 이상을 기준으로 봅니다.'],
+];
+
+// 조건 충족(fit) 시점을 과거 일봉으로 시험한 결과. 계산 방식을 바꾸면 다시 시험해 고친다.
+// 주요 46개 종목, 2023.5~2026.11, 다음 날 시가 매수, 목표·손절 또는 20거래일 뒤 정리, 비용 0.25%
+const BACKTEST = { count: 736, target: 19, stop: 53, avg: -0.1, anyDay: 2.0 };
+
+/** 지금 가격이 차트 전략에 맞는지 결론부터 쉬운 말로 */
+function StrategyGuideBox({ guide }) {
+  const [showTerms, setShowTerms] = useState(false);
+  if (!guide) return null;
+  const view = GUIDE_VIEW[guide.state];
+  const tone = RR_TONES[view.tone];
+  const zone = guide.buyZone ? `${formatWon(guide.buyZone.low)} ~ ${formatWon(guide.buyZone.high)}` : null;
+  const message = {
+    fit: `돌파한 뒤 매수 구간까지 내려왔고 손익비도 괜찮습니다. ${formatWon(guide.stop)} 아래로 가면 전략이 틀린 것입니다.`,
+    waitBreak: `종가가 ${formatWon(guide.breakLevel)}을 넘는지 먼저 보세요. 넘으면 그때 매수 구간이 정해집니다. 지금 사는 것은 이 전략에 맞지 않습니다.`,
+    waitPullback: zone
+      ? `돌파는 했지만 지금은 매수 구간보다 비쌉니다. ${zone}까지 내려오면 전략 조건에 맞습니다.`
+      : '돌파는 했지만 지금은 매수 구간보다 비쌉니다.',
+    lowReward: zone
+      ? `매수 구간 안이지만 손익비가 모자랍니다. ${formatWon(guide.buyZone.high)} 이하로 내려오면 조건에 맞습니다.`
+      : '목표가까지 남은 폭이 작아 이 전략에 맞는 매수 가격이 없습니다.',
+    weak: `매수 구간 아래로 내려왔습니다. ${formatWon(guide.stop)}을 지키는지 확인이 먼저입니다.`,
+    broken: `손절가 ${formatWon(guide.stop)} 아래입니다. 새 돌파선이 생길 때까지 기다리는 것이 이 전략입니다.`,
+    done: '목표가까지 올라와 새로 사기에는 늦은 자리입니다. 다음 눌림을 기다리세요.',
+  }[guide.state];
+  const checks = [
+    [guide.brokeOut, '돌파선을 넘었나요?', guide.brokeOut ? `${formatWon(guide.breakLevel)} 돌파` : `${formatWon(guide.breakLevel)} 아직 못 넘음`],
+    [guide.inZone, '매수 구간까지 내려왔나요?', guide.brokeOut ? (guide.inZone ? '구간 안' : '구간 밖') : '돌파 뒤에 확인'],
+    [guide.goodRr, '손익비가 1 : 1.5 이상인가요?', `지금 ${formatRatio(guide.ratio)}`],
+  ];
+  return (
+    <Box sx={{ p: 1.5, mb: 1.25, borderRadius: 2, bgcolor: tone.bg, border: `1px solid ${tone.border}` }}>
+      <Typography variant="caption" color="text.secondary" fontWeight={700}>지금 가격, 차트 전략에 맞을까?</Typography>
+      <Typography variant="subtitle1" fontWeight={800} color={tone.text} sx={{ lineHeight: 1.35 }}>{view.icon} {view.title}</Typography>
+      <Typography variant="body2" sx={{ mt: 0.5, lineHeight: 1.6, wordBreak: 'keep-all' }}>{message}</Typography>
+      <Box sx={{ mt: 1, display: 'grid', gap: 0.5 }}>
+        {checks.map(([ok, label, value]) => (
+          <Box key={label} sx={{ display: 'flex', justifyContent: 'space-between', gap: 1 }}>
+            <Typography variant="caption" fontWeight={700}>{ok ? '✅' : '⬜'} {label}</Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'right' }}>{value}</Typography>
+          </Box>
+        ))}
+      </Box>
+      <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1, lineHeight: 1.55, wordBreak: 'keep-all' }}>
+        📊 조건에 모두 맞은 과거 {BACKTEST.count}번 중 목표 도달 {BACKTEST.target}%, 손절 {BACKTEST.stop}%, 평균 수익 {BACKTEST.avg}%였습니다. 같은 종목을 아무 날이나 사서 20거래일 보유했을 때는 평균 +{BACKTEST.anyDay.toFixed(1)}%였습니다. <b>조건에 맞는다고 수익이 나는 전략은 아니었습니다.</b>
+      </Typography>
+      <Button size="small" onClick={() => setShowTerms((v) => !v)} aria-expanded={showTerms} sx={{ mt: 0.5, px: 0, minWidth: 0, fontWeight: 700, fontSize: '0.75rem' }}>
+        용어 쉽게 보기 {showTerms ? '▲' : '▼'}
+      </Button>
+      {showTerms ? (
+        <Box sx={{ display: 'grid', gap: 0.75 }}>
+          {TERMS.map(([term, desc]) => (
+            <Typography key={term} variant="caption" sx={{ lineHeight: 1.55, wordBreak: 'keep-all' }}><b>{term}</b> — {desc}</Typography>
+          ))}
+        </Box>
+      ) : null}
+    </Box>
+  );
 }
 
 const RR_TONES = {
@@ -91,7 +169,7 @@ function RiskRewardBox({ rr, entry }) {
   const now = rr.current;
   const ok = now?.state === 'ok';
   const tone = RR_TONES[ok && now.ratio1 >= 1.5 ? 'good' : ok && now.ratio1 >= 1 ? 'mid' : 'bad'];
-  const zoneName = entry?.confirmed ? '진입 구간' : '관심 구간';
+  const zoneName = entry?.confirmed ? '매수 구간' : '관심 구간';
   return (
     <Box sx={{ p: 1.25, mt: 1, borderRadius: 2, bgcolor: tone.bg, border: `1px solid ${tone.border}` }}>
       <Typography variant="caption" color={tone.text} fontWeight={800} display="block">
@@ -364,6 +442,7 @@ function ChartToolPage() {
   const trendMeta = TREND_META[analysis?.trend] || TREND_META.range;
   const rr = analysis?.riskReward || null;
   const entryEval = useMemo(() => evaluateEntryLong(analysis), [analysis]);
+  const guide = useMemo(() => buildStrategyGuide(analysis), [analysis]);
   const activeTool = TOOLS.find((t) => t.key === tool) || TOOLS[0];
 
   const signalDateLabel = signalInfo.date ? signalInfo.date.slice(5).replace('-', '/') : '';
@@ -385,7 +464,7 @@ function ChartToolPage() {
               </Typography>
             </Box>
             <Chip
-              label="BOS · 피보나치 차트 분석"
+              label="차트 전략 쉽게 보기"
               size="small"
               sx={{ bgcolor: '#e0f2fe', color: '#0369a1', fontWeight: 800, display: { xs: 'none', sm: 'inline-flex' } }}
             />
@@ -400,10 +479,10 @@ function ChartToolPage() {
       <Container maxWidth="lg" sx={{ py: { xs: 2, md: 3 }, flex: 1 }}>
         <Box sx={{ mb: 2 }}>
           <Typography variant="h5" fontWeight={800} sx={{ fontSize: { xs: '1.15rem', md: '1.5rem' }, mb: 0.25 }}>
-            프라이스 액션 차트 분석
+            차트 분석기
           </Typography>
           <Typography variant="caption" color="text.secondary">
-            추세 채널 · BOS · 되돌림 진입 구간(Entry Long) · 🚩 Bull Flag·삼각수렴 · 피보나치 목표가를 자동으로 표시하고, 직접 그릴 수도 있어요.
+            지금 가격이 차트 전략에 맞는지 쉬운 말로 알려드려요. 돌파선·매수 구간·손절가·목표가를 자동으로 찾고, 직접 그릴 수도 있어요.
           </Typography>
         </Box>
 
@@ -489,7 +568,7 @@ function ChartToolPage() {
                   const bullFlag = s.entry?.bullFlag || null;
                   const label = `${inEntry ? '🎯 ' : inWatch ? '👀 ' : ''}${bullFlag ? '🚩 ' : ''}${s.name}${s.signalCount ? ` ${s.signalCount}` : ''}`;
                   const chipTitle = [
-                    inEntry ? '돌파 확인 후 Entry Long 진입 구간 안' : '',
+                    inEntry ? '돌파 확인 후 매수 구간 안' : '',
                     inWatch ? '아직 돌파 전 · 관심 구간 안 (진입 신호 아님)' : '',
                     bullFlag ? `Bull Flag·삼각수렴 패턴 (${bullFlag.status === 'breakout' ? '돌파' : '수렴 중'} · 깃대 +${bullFlag.poleGainPct}%)` : '',
                   ].filter(Boolean).join(' · ');
@@ -522,7 +601,7 @@ function ChartToolPage() {
               </Box>
               {signalDateLabel ? (
                 <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.25 }}>
-                  숫자는 {signalDateLabel} KIS 매수 시그널 개수 · 🎯 = 돌파 후 Entry Long 구간 안 · 👀 = 돌파 전 관심 구간 안 · 🚩 = Bull Flag·삼각수렴 패턴
+                  숫자는 {signalDateLabel} KIS 매수 시그널 개수 · 🎯 = 돌파 후 매수 구간 안 · 👀 = 돌파 전 관심 구간 안 · 🚩 = Bull Flag·삼각수렴 패턴
                   {entryProgressing ? ` (확인 중 ${entryProgress.done}/${entryProgress.total})` : ''}
                 </Typography>
               ) : null}
@@ -697,7 +776,7 @@ function ChartToolPage() {
                     {entryEval.inEntryZone ? (
                       <Chip
                         size="small"
-                        label="🎯 Entry Long 구간 안"
+                        label="🎯 매수 구간 안"
                         sx={{ bgcolor: '#f3e8ff', color: '#7e22ce', fontWeight: 800 }}
                       />
                     ) : null}
@@ -737,6 +816,8 @@ function ChartToolPage() {
                     </Box>
                     <Typography variant="caption" color="text.secondary">{analysis.lastDate} 종가</Typography>
                   </Box>
+
+                  <StrategyGuideBox guide={guide} />
 
                   {analysis.bullFlag ? (
                     <Box sx={{ p: 1.25, mb: 1.25, borderRadius: 2, bgcolor: '#ecfeff', border: '1px solid #a5f3fc' }}>
@@ -783,40 +864,40 @@ function ChartToolPage() {
 
                   {analysis.bos ? (
                     <StatRow
-                      label="BOS 기준선"
+                      label="돌파선"
                       value={formatWon(analysis.bos.level)}
-                      sub={analysis.bos.broken ? '종가로 돌파 완료 — 지지 여부 확인 구간' : `돌파 대기 — 종가가 ${formatWon(analysis.bos.level)} 위로 마감하면 BOS`}
+                      sub={analysis.bos.broken ? '넘어섰습니다 · 이 가격 위를 지키는지 보세요' : '최근 고점 · 종가가 이 가격을 넘어야 돌파'}
                       color="#b45309"
                     />
                   ) : null}
                   {analysis.entry ? (
                     <StatRow
-                      label={analysis.entry.confirmed ? '진입 구간 (Entry Long)' : '관심 구간 (돌파 전)'}
+                      label={analysis.entry.confirmed ? '매수 구간' : '관심 구간 (돌파 전)'}
                       value={`${formatWon(analysis.entry.low)} ~ ${formatWon(analysis.entry.high)}`}
                       sub={analysis.entry.confirmed
-                        ? (entryEval.inEntryZone ? '🎯 돌파 확인 · 현재가가 구간 안' : '돌파 확인 · 현재가는 구간 밖')
+                        ? (entryEval.inEntryZone ? '🎯 돌파 확인 · 현재가가 구간 안' : '돌파 확인 · 현재가는 구간 밖 (내려오길 기다리는 자리)')
                         : `아직 돌파 전이라 진입 신호가 아닙니다 · 현재가는 구간 ${entryEval.inWatchZone ? '안' : '밖'}`}
                       color="#7e22ce"
                     />
                   ) : null}
                   {Number.isFinite(analysis.stop) ? (
                     <StatRow
-                      label="손절가 (추세 이탈)"
+                      label="손절가"
                       value={formatWon(analysis.stop)}
-                      sub="진입 저점 − ATR×0.5 버퍼"
+                      sub="이 아래로 내려가면 전략이 틀린 것"
                       color="#dc2626"
                     />
                   ) : null}
                   {rr ? (
                     <>
                       <StatRow
-                        label="1차 목표 (1.272)"
+                        label="1차 목표가"
                         value={formatWon(rr.target1)}
                         sub={`현재가 대비 ${formatSignedWon(rr.current?.reward1)}`}
                         color="#059669"
                       />
                       <StatRow
-                        label="2차 목표 (1.414)"
+                        label="2차 목표가"
                         value={formatWon(rr.target2)}
                         sub={`현재가 대비 ${formatSignedWon(rr.current?.reward2)}`}
                         color="#059669"
@@ -829,7 +910,7 @@ function ChartToolPage() {
                     <Box sx={{ mt: 1.25 }}>
                       <Divider sx={{ mb: 1 }} />
                       <Typography variant="caption" color="text.secondary" fontWeight={700}>
-                        피보나치 기준 (저점 0 → 고점 1)
+                        목표가를 계산한 기준 (피보나치: 저점 0 → 고점 1)
                       </Typography>
                       <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 0.5, mt: 0.75 }}>
                         {analysis.fib.levels.map((lv) => (
@@ -847,7 +928,7 @@ function ChartToolPage() {
                   ) : null}
 
                   <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1.5, lineHeight: 1.55 }}>
-                    ※ 참고용 기술적 분석이며 투자 권유·매매 신호가 아닙니다. 시세는 최근 일봉 기준으로 지연될 수 있어요. 자동 분석은 화면에 보이는 봉 수와 관계없이 항상 최근 {ANALYSIS_BARS}봉으로 계산합니다.
+                    ※ 한 가지 차트 전략의 조건을 보여주는 참고 자료이며 투자 권유가 아닙니다. 조건에 맞아도 손실이 날 수 있습니다. 시세는 최근 일봉 기준으로 지연될 수 있어요. 자동 분석은 화면에 보이는 봉 수와 관계없이 항상 최근 {ANALYSIS_BARS}봉으로 계산합니다.
                   </Typography>
                 </>
               )}
