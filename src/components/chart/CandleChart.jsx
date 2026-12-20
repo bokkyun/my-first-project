@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FIB_TARGET_FROM, FIB_TARGET_TO } from '../../utils/priceAction';
+import { FIB_TARGET_FROM, FIB_TARGET_TO, priceDecimals } from '../../utils/priceAction';
 import { boxesOverlap, pickColumnRight, stackLabels } from '../../utils/chartLabels';
 
 /**
@@ -59,8 +59,7 @@ function clamp(v, lo, hi) {
 
 function fmtPrice(v) {
   if (!Number.isFinite(v)) return '-';
-  const digits = Math.abs(v) >= 1000 ? 0 : Math.abs(v) >= 100 ? 1 : 2;
-  return Number(v).toLocaleString('ko-KR', { maximumFractionDigits: digits });
+  return Number(v).toLocaleString('ko-KR', { maximumFractionDigits: priceDecimals(v) });
 }
 
 function fmtVolume(v) {

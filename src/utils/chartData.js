@@ -2,6 +2,7 @@ import { KR_STOCKS } from '../data/krStocks';
 import { SAMPLE_CANDLES } from '../data/sampleCandles';
 import { supabase } from '../lib/supabase';
 import { toCandle } from './priceAction';
+import { fetchCryptoDailyCandles, isCryptoCode } from './cryptoData';
 
 export const DEFAULT_STOCK_CODE = '017960';
 
@@ -103,6 +104,16 @@ export async function fetchDailyCandles(code) {
   }
 
   throw new Error('차트 데이터를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.');
+}
+
+/**
+ * 차트용 일봉 조회 (주식·코인 공용)
+ * - 'KRW-SOL' 같은 업비트 원화 마켓 코드 → 업비트 일봉
+ * - 6자리 숫자 코드 → 국내 주식 일봉(네이버 금융)
+ */
+export async function fetchChartCandles(code) {
+  if (isCryptoCode(code)) return fetchCryptoDailyCandles(code);
+  return fetchDailyCandles(code);
 }
 
 function isSpacName(name) {

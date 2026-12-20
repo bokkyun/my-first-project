@@ -12,6 +12,8 @@ import {
   IconButton,
   Paper,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography,
   useMediaQuery,
   useTheme,
@@ -33,6 +35,7 @@ import {
   buildTpPlan,
   buildViewGuide,
   evaluateEntryLong,
+  formatPriceNumber,
   formatRatio,
   formatWon,
   shiftAnalysis,
@@ -41,11 +44,19 @@ import { runWinRateBacktest } from '../utils/backtestWinRate';
 import {
   DEFAULT_STOCK_CODE,
   FEATURED_STOCKS,
-  fetchDailyCandles,
+  fetchChartCandles,
   fetchLatestSignalStocks,
   getStockMeta,
   searchKrStocks,
 } from '../utils/chartData';
+import {
+  DEFAULT_CRYPTO_CODE,
+  FEATURED_COINS,
+  fetchCryptoMarkets,
+  getCryptoMeta,
+  isCryptoCode,
+  searchCryptoMarkets,
+} from '../utils/cryptoData';
 
 const PERIODS = [
   { value: 60, label: '60봉' },
@@ -170,13 +181,26 @@ function ChartToolPage() {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const [searchParams] = useSearchParams();
-  const initialStock = useMemo(() => {
-    const code = searchParams.get('code') || DEFAULT_STOCK_CODE;
+  const initial = useMemo(() => {
+    const raw = String(searchParams.get('code') || '').trim();
+    if (isCryptoCode(raw)) {
+      return { mode: 'crypto', stock: getCryptoMeta(raw) };
+    }
+    // 주소에 티커만 들어온 경우(?code=SOL)도 코인 모드로 열어 준다
+    if (/^[A-Za-z][A-Za-z0-9]{1,15}$/.test(raw)) {
+      return { mode: 'crypto', stock: getCryptoMeta(`KRW-${raw.toUpperCase()}`) };
+    }
+    const code = raw || DEFAULT_STOCK_CODE;
     const meta = getStockMeta(code);
-    return meta.code ? meta : getStockMeta(DEFAULT_STOCK_CODE);
+    return { mode: 'stock', stock: meta.code ? meta : getStockMeta(DEFAULT_STOCK_CODE) };
   }, [searchParams]);
 
-  const [stock, setStock] = useState(initialStock);
+  const [mode, setMode] = useState(initial.mode); // 'stock' | 'crypto'
+  const [stock, setStock] = useState(initial.stock);
+  const [cryptoMarkets, setCryptoMarkets] = useState(null);
+  // 탭을 오갈 때 마지막으로 보던 주식·코인을 기억
+  const lastStockRef = useRef(initial.mode === 'stock' ? initial.stock : getStockMeta(DEFAULT_STOCK_CODE));
+  const lastCoinRef = useRef(initial.mode === 'crypto' ? initial.stock : getCryptoMeta(DEFAULT_CRYPTO_CODE));
   const [query, setQuery] = useState('');
   const [period, setPeriod] = useState(120);
   const [tool, setTool] = useState('select');
@@ -197,8 +221,9 @@ function ChartToolPage() {
   const [notice, setNotice] = useState('');
   const drawingIdRef = useRef(1);
 
-  // 최근 거래일 KIS 시그널 상위 종목 (빠른 선택 칩에 추가)
+  // 최근 거래일 KIS 시그널 상위 종목 (주식 모드 빠른 선택 칩에 추가)
   useEffect(() => {
+    if (mode !== 'stock') return undefined;
     let active = true;
     fetchLatestSignalStocks(15)
       .then((info) => {
@@ -210,10 +235,37 @@ function ChartToolPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [mode]);
 
-  // 빠른 선택 칩 전체 코드 (대표 종목 + 최근 KIS 시그널 종목)
-  const chipCodes = useMemo(() => {
+  // 코인 모드: 업비트 원화 마켓 전체 목록을 불러와 검색에 연결 (실패해도 대표 코인 칩은 그대로 동작)
+  useEffect(() => {
+    if (mode !== 'crypto') return undefined;
+    let active = true;
+    fetchCryptoMarkets()
+      .then((list) => {
+        if (!active) return;
+        setCryptoMarkets(list);
+        const lastCoin = lastCoinRef.current;
+        if (isCryptoCode(lastCoin.code)) {
+          const freshLast = getCryptoMeta(lastCoin.code, list);
+          if (freshLast) lastCoinRef.current = freshLast;
+        }
+        setStock((prev) => {
+          if (!isCryptoCode(prev.code)) return prev;
+          const fresh = getCryptoMeta(prev.code, list);
+          return fresh && (fresh.name !== prev.name || fresh.englishName !== prev.englishName) ? fresh : prev;
+        });
+      })
+      .catch(() => {
+        /* 목록을 못 불러와도 대표 코인으로 동작 */
+      });
+    return () => {
+      active = false;
+    };
+  }, [mode]);
+
+  // 빠른 선택 칩 전체 코드 (주식: 대표 종목 + 최근 KIS 시그널 종목 / 코인: 대표 코인)
+  const stockChipCodes = useMemo(() => {
     const codes = [];
     for (const s of FEATURED_STOCKS) codes.push(s.code);
     for (const s of signalInfo.stocks || []) {
@@ -221,6 +273,8 @@ function ChartToolPage() {
     }
     return codes;
   }, [signalInfo]);
+  const cryptoChipCodes = useMemo(() => FEATURED_COINS.map((c) => c.code), []);
+  const chipCodes = mode === 'crypto' ? cryptoChipCodes : stockChipCodes;
 
   // 백그라운드에서 /api/chart 를 병렬 호출해 현재가가 Entry Long 박스 안인지 판별 → 🎯 배지/필터 갱신
   useEffect(() => {
@@ -228,11 +282,12 @@ function ChartToolPage() {
     const codes = chipCodes;
     if (codes.length === 0) return undefined;
     let cursor = 0;
+    const concurrency = mode === 'crypto' ? 3 : ENTRY_CHIP_CONCURRENCY;
 
     const runOne = async (code) => {
       let ev = { hasEntry: false, inEntryZone: false, inWatchZone: false, qualifies: false, rr1: null, rr2: null, bullFlag: null };
       try {
-        const res = await fetchDailyCandles(code);
+        const res = await fetchChartCandles(code);
         const candles = (res?.candles || []).slice(-ANALYSIS_BARS);
         const analysis = candles.length >= 20 ? analyzePriceAction(candles) : null;
         ev = { ...evaluateEntryLong(analysis), bullFlag: analysis?.bullFlag || null };
@@ -251,18 +306,18 @@ function ChartToolPage() {
     };
 
     Promise.all(
-      Array.from({ length: Math.min(ENTRY_CHIP_CONCURRENCY, codes.length) }, () => worker()),
+      Array.from({ length: Math.min(concurrency, codes.length) }, () => worker()),
     );
     return () => {
       active = false;
     };
-  }, [chipCodes]);
+  }, [chipCodes, mode]);
 
   // 종목 변경 → 일봉 다시 불러오기 (불러오는 중 여부는 loadState.code 와 stock.code 비교로 판단)
   useEffect(() => {
     let active = true;
     const code = stock.code;
-    fetchDailyCandles(code)
+    fetchChartCandles(code)
       .then((res) => {
         if (active) setLoadState({ code, data: res, error: null });
       })
@@ -338,16 +393,47 @@ function ChartToolPage() {
       }));
   }, [backtest, data, visibleCandles.length]);
 
-  const searchResults = useMemo(() => searchKrStocks(query, 10), [query]);
+  const searchResults = useMemo(
+    () => (mode === 'crypto'
+      ? searchCryptoMarkets(query, 10, cryptoMarkets)
+      : searchKrStocks(query, 10)),
+    [mode, query, cryptoMarkets],
+  );
 
   const selectStock = useCallback((next) => {
     if (!next?.code) return;
-    const meta = getStockMeta(next.code);
-    setStock(meta);
+    const nextCode = String(next.code);
+    if (isCryptoCode(nextCode)) {
+      const meta = getCryptoMeta(nextCode, cryptoMarkets);
+      if (!meta) return;
+      lastCoinRef.current = meta;
+      setMode('crypto');
+      setStock(meta);
+    } else {
+      const meta = getStockMeta(nextCode);
+      lastStockRef.current = meta;
+      setMode('stock');
+      setStock(meta);
+    }
     setDrawings([]);
     setTool('select');
     setQuery('');
-  }, []);
+  }, [cryptoMarkets]);
+
+  // '📈 국내 주식' ↔ '🪙 코인 (업비트)' 전환
+  const handleModeChange = useCallback((nextMode) => {
+    if (!nextMode || nextMode === mode) return;
+    if (nextMode === 'crypto') {
+      setStock(lastCoinRef.current);
+    } else {
+      setStock(lastStockRef.current);
+    }
+    setMode(nextMode);
+    setDrawings([]);
+    setTool('select');
+    setQuery('');
+    setEntryFilter(false);
+  }, [mode]);
 
   const handlePeriod = useCallback((nextPeriod) => {
     setPeriod(nextPeriod);
@@ -376,12 +462,15 @@ function ChartToolPage() {
   }, []);
 
   const quickChips = useMemo(() => {
+    if (mode === 'crypto') {
+      return FEATURED_COINS.map((c) => ({ ...c, featured: true, entry: entryMap[c.code] || null }));
+    }
     const list = FEATURED_STOCKS.map((s) => ({ ...s, featured: true }));
     for (const s of signalInfo.stocks || []) {
       if (!list.some((x) => x.code === s.code)) list.push({ ...s, featured: false });
     }
     return list.map((s) => ({ ...s, entry: entryMap[s.code] || null }));
-  }, [signalInfo, entryMap]);
+  }, [mode, signalInfo, entryMap]);
 
   const entryChipCount = useMemo(
     () => quickChips.filter((s) => s.entry?.inEntryZone || s.entry?.inWatchZone).length,
@@ -458,6 +547,42 @@ function ChartToolPage() {
 
         {/* 종목 검색 + 빠른 선택 */}
         <Paper elevation={0} sx={{ p: { xs: 1.5, md: 2 }, borderRadius: 3, mb: 2, border: '1px solid #e2e8f0', bgcolor: 'white' }}>
+          {/* 국내 주식 ↔ 코인 (업비트) 전환 탭 */}
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap', mb: 1.25 }}>
+            <ToggleButtonGroup
+              exclusive
+              size="small"
+              value={mode}
+              onChange={(_, value) => handleModeChange(value)}
+              aria-label="자산 종류 선택"
+              sx={{
+                '& .MuiToggleButton-root': {
+                  px: { xs: 1.1, sm: 1.6 },
+                  py: 0.55,
+                  fontWeight: 800,
+                  fontSize: { xs: '0.78rem', sm: '0.86rem' },
+                  textTransform: 'none',
+                  borderColor: '#cbd5e1',
+                  color: '#475569',
+                },
+                '& .MuiToggleButton-root.Mui-selected': {
+                  bgcolor: 'primary.main',
+                  color: '#fff',
+                  borderColor: 'primary.main',
+                  '&:hover': { bgcolor: 'primary.dark' },
+                },
+              }}
+            >
+              <ToggleButton value="stock">📈 국내 주식</ToggleButton>
+              <ToggleButton value="crypto">🪙 코인 (업비트)</ToggleButton>
+            </ToggleButtonGroup>
+            <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700, wordBreak: 'keep-all' }}>
+              {mode === 'crypto'
+                ? '업비트 원화(KRW) 마켓 전체 · 일봉 최대 400봉 · 5분 캐시'
+                : '네이버 금융 일봉 · KOSPI·KOSDAQ'}
+            </Typography>
+          </Box>
+
           <Grid container spacing={1.5} alignItems="center">
             <Grid size={{ xs: 12, md: 5 }}>
               <Autocomplete
@@ -477,6 +602,10 @@ function ChartToolPage() {
                     return;
                   }
                   if (typeof value === 'string' && value.trim()) {
+                    if (mode === 'crypto') {
+                      if (searchResults.length > 0) selectStock(searchResults[0]);
+                      return;
+                    }
                     const digits = value.replace(/[^0-9]/g, '');
                     if (digits.length === 6) {
                       selectStock(getStockMeta(digits));
@@ -485,7 +614,9 @@ function ChartToolPage() {
                     }
                   }
                 }}
-                noOptionsText="검색 결과가 없습니다. 종목명이나 6자리 종목코드를 입력해 보세요."
+                noOptionsText={mode === 'crypto'
+                  ? '검색 결과가 없습니다. 코인명이나 티커(예: 솔라나, SOL)를 입력해 보세요.'
+                  : '검색 결과가 없습니다. 종목명이나 6자리 종목코드를 입력해 보세요.'}
                 renderOption={(props, option) => {
                   const { key, ...rest } = props;
                   return (
@@ -498,7 +629,9 @@ function ChartToolPage() {
                 renderInput={(params) => (
                   <TextField
                     {...params}
-                    placeholder="종목명·종목코드 검색 (예: 삼성전자, 005930)"
+                    placeholder={mode === 'crypto'
+                      ? '코인명·티커 검색 (예: 솔라나, SOL, KRW-SOL)'
+                      : '종목명·종목코드 검색 (예: 삼성전자, 005930)'}
                     size="small"
                     InputProps={{
                       ...params.InputProps,
@@ -518,7 +651,7 @@ function ChartToolPage() {
                   빠른 선택
                 </Typography>
                 <Chip
-                  label={`구간 안 종목만${entryChipCount ? ` ${entryChipCount}` : ''}`}
+                  label={`구간 안 ${mode === 'crypto' ? '코인' : '종목'}만${entryChipCount ? ` ${entryChipCount}` : ''}`}
                   size="small"
                   onClick={() => setEntryFilter((v) => !v)}
                   aria-pressed={entryFilter}
@@ -565,11 +698,16 @@ function ChartToolPage() {
                 })}
                 {entryFilter && visibleChips.length === 0 ? (
                   <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0, fontWeight: 600 }}>
-                    {entryProgressing ? '구간 확인 중…' : '지금은 구간 안에 있는 종목이 없어요'}
+                    {entryProgressing ? '구간 확인 중…' : `지금은 구간 안에 있는 ${mode === 'crypto' ? '코인' : '종목'}이 없어요`}
                   </Typography>
                 ) : null}
               </Box>
-              {signalDateLabel ? (
+              {mode === 'crypto' ? (
+                <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.25 }}>
+                  업비트 원화(KRW) 마켓 전체 · 🎯 = 돌파 후 매수 추천 구간 안 · 👀 = 돌파 전 관심 구간 안 · 🚩 = 상승 깃발·삼각수렴 패턴
+                  {entryProgressing ? ` (확인 중 ${entryProgress.done}/${entryProgress.total})` : ''}
+                </Typography>
+              ) : signalDateLabel ? (
                 <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.25 }}>
                   숫자는 {signalDateLabel} KIS 매수 시그널 개수 · 🎯 = 돌파 후 매수 추천 구간 안 · 👀 = 돌파 전 관심 구간 안 · 🚩 = 상승 깃발·삼각수렴 패턴
                   {entryProgressing ? ` (확인 중 ${entryProgress.done}/${entryProgress.total})` : ''}
@@ -938,7 +1076,7 @@ function ChartToolPage() {
                               {lv.ratio}
                             </Typography>
                             <Typography variant="caption" sx={{ display: 'block', fontWeight: 700, color: lv.isTarget ? '#047857' : '#0f172a', fontSize: '0.68rem', wordBreak: 'break-all' }}>
-                              {lv.price >= 1000 ? Math.round(lv.price).toLocaleString('ko-KR') : lv.price.toFixed(1)}
+                              {formatPriceNumber(lv.price)}
                             </Typography>
                           </Box>
                         ))}

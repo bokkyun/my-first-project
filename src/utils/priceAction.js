@@ -318,11 +318,30 @@ function buildFib(candles, lowIndex, highIndex) {
   };
 }
 
+/**
+ * 가격 크기에 맞춘 표시 소수 자릿수
+ * - 주식(1,000원 이상)은 기존처럼 정수, 100원대는 소수 1자리
+ * - 도지코인(수십 원)·페페(0.00x원) 같은 저가 코인도 0원으로 뭉개지지 않게 자릿수를 늘린다
+ */
+export function priceDecimals(price) {
+  const abs = Math.abs(Number(price));
+  if (!Number.isFinite(abs)) return 0;
+  if (abs >= 1000) return 0;
+  if (abs >= 100) return 1;
+  if (abs >= 10) return 2;
+  if (abs >= 1) return 3;
+  if (abs >= 0.1) return 4;
+  if (abs >= 0.01) return 5;
+  if (abs >= 0.001) return 6;
+  if (abs >= 0.0001) return 7;
+  return 8;
+}
+
 export function roundPrice(price) {
   if (!Number.isFinite(price)) return price;
   if (price >= 100000) return Math.round(price / 10) * 10;
-  if (price >= 1000) return Math.round(price);
-  return Math.round(price * 10) / 10;
+  const factor = 10 ** priceDecimals(price);
+  return Math.round(price * factor) / factor;
 }
 
 // ── Bull Flag / 삼각수렴(Pennant) 탐지 ──
@@ -746,11 +765,15 @@ export function buildTpPlan(analysis) {
   return { entry, sl, tp1, tp2, tp3, ordered };
 }
 
+/** '원' 없이 가격 숫자만 (예: 83,500 / 69.2 / 0.00563) */
+export function formatPriceNumber(value) {
+  if (!Number.isFinite(value)) return '-';
+  return Number(value).toLocaleString('ko-KR', { maximumFractionDigits: priceDecimals(value) });
+}
+
 export function formatWon(value) {
   if (!Number.isFinite(value)) return '-';
-  const abs = Math.abs(value);
-  const digits = abs >= 1000 ? 0 : abs >= 100 ? 1 : 2;
-  return `${Number(value).toLocaleString('ko-KR', { maximumFractionDigits: digits })}원`;
+  return `${formatPriceNumber(value)}원`;
 }
 
 /** 손익비 표시: 위험 1 대비 기대 수익 (예: 1 : 2.82) */
