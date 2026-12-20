@@ -9,6 +9,9 @@ export const FIB_LEVELS = [0, 0.786, 1, 1.272, 1.414];
 export const FIB_TARGET_FROM = 1.272;
 export const FIB_TARGET_TO = 1.414;
 
+/** 자동 분석에 쓰는 봉 수. 화면에 몇 봉을 보여주든 분석은 항상 이 기간으로 한다. */
+export const ANALYSIS_BARS = 120;
+
 function clamp(value, lo, hi) {
   return Math.min(hi, Math.max(lo, value));
 }
@@ -495,6 +498,73 @@ export function detectBullFlag(candles) {
 }
 
 /**
+ * 특정 가격에 샀을 때의 손익비.
+ * state: 'ok' | 'belowStop'(이미 손절가 이하) | 'pastTarget'(이미 1차 목표 이상)
+ */
+export function riskRewardAt(price, stop, target1, target2) {
+  if (![price, stop, target1, target2].every(Number.isFinite)) return null;
+  const risk = price - stop;
+  const reward1 = target1 - price;
+  const reward2 = target2 - price;
+  const state = risk <= 0 ? 'belowStop' : reward1 <= 0 ? 'pastTarget' : 'ok';
+  return {
+    entry: roundPrice(price),
+    risk: roundPrice(risk),
+    reward1: roundPrice(reward1),
+    reward2: roundPrice(reward2),
+    ratio1: state === 'ok' ? reward1 / risk : null,
+    ratio2: risk > 0 && reward2 > 0 ? reward2 / risk : null,
+    state,
+  };
+}
+
+/**
+ * 분석 결과의 봉 인덱스를 화면에 보이는 구간 기준으로 옮긴다. 가격 값은 바뀌지 않는다.
+ * offset = (보이는 봉 수) - (분석한 봉 수)
+ */
+export function shiftAnalysis(analysis, offset) {
+  if (!analysis || !offset) return analysis;
+  const move = (i) => (Number.isFinite(i) ? i + offset : i);
+  const { channel, bos, entry, fib, bullFlag } = analysis;
+  const moveLine = (line) => line.map((p) => ({ ...p, idx: move(p.idx) }));
+  return {
+    ...analysis,
+    pivots: analysis.pivots.map((p) => ({ ...p, index: move(p.index) })),
+    channel: channel && {
+      ...channel,
+      anchorIndex: move(channel.anchorIndex),
+      // 시작점이 화면 왼쪽 밖이면 첫 봉부터 그려 기울기가 틀어지지 않게 한다
+      startIndex: Math.max(0, move(channel.startIndex)),
+      endIndex: move(channel.endIndex),
+      baseAt: (i) => channel.baseAt(i - offset),
+      lowerAt: (i) => channel.lowerAt(i - offset),
+      midAt: (i) => channel.midAt(i - offset),
+      upperAt: (i) => channel.upperAt(i - offset),
+    },
+    bos: bos && { ...bos, pivotIndex: move(bos.pivotIndex), breakIndex: move(bos.breakIndex) },
+    entry: entry && {
+      ...entry,
+      startIndex: move(entry.startIndex),
+      endIndex: move(entry.endIndex),
+      lowIndex: move(entry.lowIndex),
+    },
+    fib: fib && {
+      ...fib,
+      lowIndex: move(fib.lowIndex),
+      highIndex: move(fib.highIndex),
+      startIndex: move(fib.startIndex),
+    },
+    bullFlag: bullFlag && {
+      ...bullFlag,
+      poleStartIdx: move(bullFlag.poleStartIdx),
+      poleEndIdx: move(bullFlag.poleEndIdx),
+      upperLine: moveLine(bullFlag.upperLine),
+      lowerLine: moveLine(bullFlag.lowerLine),
+    },
+  };
+}
+
+/**
  * 전체 자동 분석
  */
 export function analyzePriceAction(candles) {
@@ -580,10 +650,11 @@ export function analyzePriceAction(candles) {
       startIndex: Math.max(0, lowIdx - 1),
       endIndex: n - 1,
       lowIndex: lowIdx,
+      confirmed: true,
       label: 'Entry Long',
     };
   } else if (fib) {
-    // BOS 대기 중이라도 최근 눌림 저점 부근을 참고 구간으로 보여줌
+    // BOS 대기 중에는 진입 구간이 아니라 '관심 구간'으로만 보여줌
     const lowIdx = fib.lowIndex;
     const zoneLow = list[lowIdx].low;
     const baseTo = Math.min(n - 1, lowIdx + 2);
@@ -601,7 +672,8 @@ export function analyzePriceAction(candles) {
       startIndex: Math.max(0, lowIdx - 1),
       endIndex: n - 1,
       lowIndex: lowIdx,
-      label: 'Entry Long',
+      confirmed: false,
+      label: '관심 구간',
     };
   }
 
@@ -625,6 +697,7 @@ export function analyzePriceAction(candles) {
         reward2: roundPrice(reward2),
         ratio1: risk > 0 ? reward1 / risk : null,
         ratio2: risk > 0 ? reward2 / risk : null,
+        current: riskRewardAt(currentPrice, stop, roundPrice(fib.target1), roundPrice(fib.target2)),
       };
     }
   }
@@ -653,40 +726,47 @@ export function formatWon(value) {
   return `${Number(value).toLocaleString('ko-KR', { maximumFractionDigits: digits })}원`;
 }
 
+/** 손익비 표시: 위험 1 대비 기대 수익 (예: 1 : 2.82) */
 export function formatRatio(value) {
   if (!Number.isFinite(value)) return '-';
-  return `${value.toFixed(2)} : 1`;
+  return `1 : ${value.toFixed(2)}`;
 }
 
-// ── Entry Long(되돌림 진입 구간) 판정 — KIS 스캐너 price_action.py 와 같은 기준 ──
+// ── Entry Long(되돌림 진입 구간) 판정 ──
 export const ENTRY_ZONE_TOLERANCE = 0.01; // 박스 상·하단 ±1% 완충
 export const ENTRY_MIN_RR1 = 1.5; // 1차 목표(1.272) 기준 최소 손익비
 
 /**
- * 현재가가 Entry Long 박스 안(±1%)인지, 손익비(rr1)까지 1.5 이상인지 판정.
- * 반환: { inEntryZone, qualifies, rr1, rr2, hasEntry }
+ * 현재가가 구간 안(±1%)인지 판정.
+ * - inEntryZone: BOS 돌파가 확인된 진입 구간 안
+ * - inWatchZone: 아직 돌파 전인 관심 구간 안 (진입 신호 아님)
+ * - rr1·rr2: 현재가에 샀을 때의 손익비
+ * - qualifies: 진입 구간 안이고 현재가 손익비(1차 목표)가 minRr1 이상
  */
 export function evaluateEntryLong(analysis, { tolerance = ENTRY_ZONE_TOLERANCE, minRr1 = ENTRY_MIN_RR1 } = {}) {
   const entry = analysis?.entry;
   const out = {
     hasEntry: Boolean(entry),
     inEntryZone: false,
+    inWatchZone: false,
     qualifies: false,
     rr1: null,
     rr2: null,
   };
   if (!entry) return out;
   const price = analysis.currentPrice;
-  const rr = analysis.riskReward || null;
+  const rr = analysis.riskReward?.current || null;
   const rr1 = Number.isFinite(rr?.ratio1) ? rr.ratio1 : null;
   const rr2 = Number.isFinite(rr?.ratio2) ? rr.ratio2 : null;
   out.rr1 = rr1;
   out.rr2 = rr2;
-  const inZone = Number.isFinite(price)
+  const inZone = rr?.state !== 'belowStop'
+    && Number.isFinite(price)
     && Number.isFinite(entry.low) && Number.isFinite(entry.high)
     && price >= entry.low * (1 - tolerance)
     && price <= entry.high * (1 + tolerance);
-  out.inEntryZone = Boolean(inZone);
-  out.qualifies = Boolean(inZone && rr1 != null && rr1 >= minRr1);
+  out.inEntryZone = Boolean(inZone && entry.confirmed);
+  out.inWatchZone = Boolean(inZone && !entry.confirmed);
+  out.qualifies = Boolean(out.inEntryZone && rr1 != null && rr1 >= minRr1);
   return out;
 }
