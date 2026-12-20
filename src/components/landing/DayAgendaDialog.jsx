@@ -54,6 +54,7 @@ const SUMMARY_TYPES = {
 };
 
 const SIGNAL_CATEGORIES = [
+  { key: '프라이스액션', label: '프라이스액션(눌림목)', color: '#9333ea' },
   { key: '추세',   label: '추세지표',   color: '#1976d2' },
   { key: '모멘텀', label: '모멘텀지표', color: '#2e7d32' },
   { key: '볼린저', label: '볼린저밴드', color: '#6a1b9a' },
@@ -102,7 +103,7 @@ function SummaryListItem({ color, label, count, onClick }) {
 /**
  * 날짜 셀 탭 시: 새 일정 + 해당 날짜 일정 목록 (모바일 터치용)
  * 공모주·아파트청약·실적발표·매수신호는 요약 표시
- * 매수신호는 추세지표/모멘텀지표/볼린저밴드 3단계로 펼쳐짐
+ * 매수신호는 프라이스액션(눌림목)/추세지표/모멘텀지표/볼린저밴드로 펼쳐짐
  */
 function DayAgendaDialog({
   open,

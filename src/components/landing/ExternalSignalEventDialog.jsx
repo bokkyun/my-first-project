@@ -7,16 +7,18 @@ import {
   Chip,
   Divider,
 } from '@mui/material';
-import { Close, TrendingUp, Speed, BarChart } from '@mui/icons-material';
+import { Close, TrendingUp, Speed, BarChart, AutoGraph } from '@mui/icons-material';
 import { buySignalMarketChipStyle, buySignalMarketLabel } from '../../constants/buySignalMarkets';
 
 const CATEGORY_CONFIG = {
+  프라이스액션: { color: '#9333ea', bg: '#f3e8ff', icon: AutoGraph, label: '프라이스액션(눌림목)' },
   추세:   { color: '#1565c0', bg: '#e3f2fd', icon: TrendingUp, label: '추세지표' },
   모멘텀: { color: '#2e7d32', bg: '#e8f5e9', icon: Speed,     label: '모멘텀지표' },
   볼린저: { color: '#6a1b9a', bg: '#f3e5f5', icon: BarChart,  label: '볼린저밴드' },
 };
 
 const SIGNAL_DESC = {
+  PRICE_ACTION_ENTRY_LONG: '노란선(매입 돌파선) 돌파 후 보라색 매수 추천 구간으로 눌린 종목',
   MACD_GOLDEN_CROSS:     'MACD선이 시그널선을 상향 돌파 — 매수 모멘텀 발생',
   MA_GOLDEN_CROSS:       '5일 이동평균이 20일선을 상향 돌파 — 단기 추세 전환',
   PRICE_ABOVE_MA20:      '주가가 20일 이동평균선 위로 올라섬 — 중기 추세 회복',
