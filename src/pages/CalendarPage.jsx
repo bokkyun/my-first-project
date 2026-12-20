@@ -168,6 +168,8 @@ function CalendarPage() {
       end: new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999),
     };
   });
+  /** FullCalendar datesSet 이 실제 표시 범위를 알려주기 전에는 시그널을 조회하지 않는다(같은 달이 두 범위로 중복 조회되는 것 방지) */
+  const [calendarRangeReady, setCalendarRangeReady] = useState(false);
   /** 그리드에 그릴 일정 범위 — FullCalendar 의 currentStart/currentEnd(표시 중인 달·주·일), end 는 배타 */
   const [focusedViewRange, setFocusedViewRange] = useState(() => {
     const now = new Date();
@@ -228,13 +230,13 @@ function CalendarPage() {
     [signalTypeFilters]
   );
   const { events: krSignalEvents, error: krSignalError } = useSignalEvents(
-    showBuySignals, viewRange, enabledSignalTypes, KR_BUY_SIGNAL_MARKETS,
+    showBuySignals && calendarRangeReady, viewRange, enabledSignalTypes, KR_BUY_SIGNAL_MARKETS,
   );
   const { events: usSignalEvents, error: usSignalError } = useSignalEvents(
-    showUsBuySignals, viewRange, enabledSignalTypes, US_BUY_SIGNAL_MARKETS,
+    showUsBuySignals && calendarRangeReady, viewRange, enabledSignalTypes, US_BUY_SIGNAL_MARKETS,
   );
   const { events: cryptoSignalEvents, error: cryptoSignalError } = useSignalEvents(
-    showCryptoBuySignals, viewRange, enabledSignalTypes, CRYPTO_MARKET_FILTER,
+    showCryptoBuySignals && calendarRangeReady, viewRange, enabledSignalTypes, CRYPTO_MARKET_FILTER,
   );
   const signalError = krSignalError || usSignalError || cryptoSignalError;
   const {
@@ -534,6 +536,7 @@ function CalendarPage() {
   };
 
   const handleDatesSet = useCallback((info) => {
+    setCalendarRangeReady(true);
     setViewRange({ start: info.start, end: info.end });
     const vs = info.view;
     setFocusedViewRange({
