@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FIB_TARGET_FROM, FIB_TARGET_TO } from '../../utils/priceAction';
+import { boxesOverlap, pickColumnRight, stackLabels } from '../../utils/chartLabels';
 
 /**
  * 캔들차트 + 프라이스 액션 오버레이 (Canvas)
@@ -250,7 +251,9 @@ function CandleChart({
     const W = size.w;
     const H = size.h;
 
-    const axisW = W < 420 ? 50 : 58;
+    // 100만원이 넘는 종목도 가격이 잘리지 않게 축 폭을 글자에 맞춘다
+    ctx.font = `700 10px ${FONT_FAMILY}`;
+    const axisW = Math.max(W < 420 ? 50 : 58, Math.ceil(ctx.measureText(fmtPrice(priceRange.max)).width) + 14);
     const plotLeft = 8;
     const plotRight = W - axisW;
     const plotTop = 28;
@@ -283,6 +286,7 @@ function CandleChart({
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 1;
     const firstTick = Math.ceil(priceRange.min / step) * step;
+    const lastPriceY = count > 0 ? clamp(yAt(candles[count - 1].close), priceTop + 8, priceBottom - 8) : -100;
     for (let p = firstTick; p <= priceRange.max; p += step) {
       const y = Math.round(yAt(p)) + 0.5;
       if (y < priceTop + 2 || y > priceBottom - 2) continue;
@@ -291,6 +295,7 @@ function CandleChart({
       ctx.moveTo(plotLeft, y);
       ctx.lineTo(plotRight, y);
       ctx.stroke();
+      if (Math.abs(y - lastPriceY) < 14) continue; // 현재가 배지와 겹치는 눈금 숫자는 생략
       ctx.fillStyle = COLORS.text;
       ctx.textAlign = 'left';
       ctx.fillText(fmtPrice(p), plotRight + 5, y);
@@ -345,9 +350,47 @@ function CandleChart({
       return box;
     };
 
-    const pillOverlaps = (left, top, w, h) => pillBoxes.some((b) => (
-      left < b.left + b.w + 4 && left + w + 4 > b.left && top < b.top + b.h + 3 && top + h + 3 > b.top
-    ));
+    const pillOverlaps = (left, top, w, h) => pillBoxes.some((b) => boxesOverlap({ left, top, w, h }, b, 3));
+
+    // 가격선 이름표 묶음: 서로 겹치지 않게 쌓고, 봉을 덜 가리는 자리에 둔 뒤 원래 선과 이어 준다
+    const drawLabelColumn = (items, anchorX) => {
+      const font = `700 10px ${FONT_FAMILY}`;
+      const h = 16;
+      ctx.font = font;
+      const visible = items
+        .map((it) => ({ ...it, lineY: yAt(it.price), w: ctx.measureText(it.text).width + 12 }))
+        .filter((it) => it.lineY >= priceTop && it.lineY <= priceBottom);
+      const labels = stackLabels(visible, { top: priceTop + 2, bottom: priceBottom - 2, height: h, gap: 3 });
+      if (labels.length === 0) return;
+      const right = pickColumnRight(labels, {
+        minLeft: plotLeft + 3,
+        maxRight: plotRight - 14,
+        anchorX,
+        height: h,
+        barHalf: Math.max(0.5, barW * 0.31),
+        // 최근 봉일수록 가리지 않도록 비중을 높인다
+        bars: candles.map((k, i) => ({ x: xAt(i), top: yAt(k.high), bottom: yAt(k.low), weight: i >= count - 15 ? 6 : 1 })),
+        blocked: pillBoxes,
+      });
+      for (const it of labels) {
+        const cy = it.top + h / 2;
+        const toX = right < anchorX ? anchorX : Math.min(plotRight, right + 12);
+        if (right < anchorX || Math.abs(cy - it.lineY) > 2) {
+          ctx.save();
+          ctx.strokeStyle = it.color;
+          ctx.globalAlpha = 0.55;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(right, cy);
+          ctx.lineTo(toX, it.lineY);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+      for (const it of labels) {
+        drawPill(right, it.top + h / 2, it.text, it.bg || 'rgba(11, 18, 32, 0.86)', it.bg ? it.fg : it.color, 'right', font);
+      }
+    };
 
     // 기존 라벨(BOS·Entry Long·손절)과 겹치지 않는 자리를 찾아 배지를 그림
     const drawPillClear = (x, y, text, bg, fg = '#fff', align = 'left', font = `700 10px ${FONT_FAMILY}`) => {
@@ -645,56 +688,18 @@ function CandleChart({
     // ── 자동 분석: 위 레이어 (라벨·BOS·손절·Bull Flag) ──
     if (showAuto && analysis) {
       const { channel, bos, entry, fib, stop, bullFlag } = analysis;
-      if (channel) {
-        ctx.font = `700 10px ${FONT_FAMILY}`;
-        ctx.fillStyle = 'rgba(96, 165, 250, 0.95)';
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        const chStart = Math.max(0, Math.ceil(channel.startIndex));
-        const chLabelX = clamp(xAt(chStart) + 5, plotLeft + 3, plotRight - 50);
-        const chLabelY = clamp(yAt(channel.upperAt(chStart)) + 11, plotTop + 8, priceBottom - 8);
-        ctx.fillText('추세 채널', chLabelX, chLabelY);
-      }
+      const labelItems = [];
       if (fib) {
-        const x1 = clamp(xAt(Math.max(0, fib.startIndex)), plotLeft, plotRight);
-        const labelRight = x1 - 6;
-        const useLeft = labelRight - plotLeft < 96;
-        const labels = fib.levels
-          .map((level) => ({ level, lineY: yAt(level.price) }))
-          .filter((it) => it.lineY >= plotTop + 8 && it.lineY <= priceBottom - 4)
-          .sort((a, b) => a.lineY - b.lineY);
-        const minGap = 13;
-        for (let i = 0; i < labels.length; i += 1) {
-          labels[i].labelY = i === 0 ? labels[i].lineY : Math.max(labels[i].lineY, labels[i - 1].labelY + minGap);
-        }
-        if (labels.length > 0 && labels[labels.length - 1].labelY > priceBottom - 8) {
-          const shift = labels[labels.length - 1].labelY - (priceBottom - 8);
-          for (const it of labels) it.labelY -= shift;
-        }
-        if (labels.length > 0 && labels[0].labelY < plotTop + 8) {
-          let nextY = plotTop + 8;
-          for (const it of labels) {
-            it.labelY = Math.max(it.labelY, nextY);
-            nextY = it.labelY + minGap;
-          }
-        }
-        ctx.font = `10px ${FONT_FAMILY}`;
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'bottom';
-        for (const it of labels) {
-          const color = COLORS.fib[it.level.ratio] || COLORS.text;
-          const text = `${fmtRatioLabel(it.level.ratio)} · ${fmtPrice(it.level.price)}`;
-          const tw = ctx.measureText(text).width;
-          const bx = useLeft ? x1 + 4 : labelRight - tw - 6;
-          ctx.fillStyle = 'rgba(11, 18, 32, 0.78)';
-          ctx.fillRect(bx, it.labelY - 11.5, tw + 6, 12.5);
-          ctx.fillStyle = color;
-          ctx.fillText(text, bx + 3, it.labelY - 1);
-          if (Math.abs(it.labelY - it.lineY) > 2) {
-            ctx.beginPath();
-            ctx.arc(x1, it.lineY, 2, 0, Math.PI * 2);
-            ctx.fill();
-          }
+        // 좁은 화면에서는 목표가만 표시한다 (나머지 가격은 아래 요약에 있음)
+        for (const level of fib.levels) {
+          if (W < 420 && !level.isTarget) continue;
+          const name = level.ratio === FIB_TARGET_FROM ? '1차 목표 ' : level.ratio === FIB_TARGET_TO ? '2차 목표 ' : `${fmtRatioLabel(level.ratio)} · `;
+          labelItems.push({
+            price: level.price,
+            text: `${name}${fmtPrice(level.price)}`,
+            color: COLORS.fib[level.ratio] || COLORS.text,
+            priority: level.isTarget ? 3 : 1,
+          });
         }
       }
       if (bos) {
@@ -716,19 +721,51 @@ function CandleChart({
             ctx.arc(bx, y, 3, 0, Math.PI * 2);
             ctx.fill();
           }
-          drawPill(plotRight - 4, y - 12, bos.broken ? 'BOS' : 'BOS 대기', COLORS.bos, '#1f2937', 'right');
+          labelItems.push({
+            price: bos.level,
+            text: `${bos.broken ? 'BOS' : 'BOS 대기'} ${fmtPrice(bos.level)}`,
+            color: COLORS.bos,
+            bg: COLORS.bos,
+            fg: '#1f2937',
+            priority: 4,
+          });
         }
       }
       if (entry) {
-        const x1 = clamp(xAt(Math.max(0, entry.startIndex)), plotLeft, plotRight);
-        const yTop = Math.min(yAt(entry.high), yAt(entry.low));
-        const yBottom = Math.max(yAt(entry.high), yAt(entry.low));
-        const pillY = yTop - 10 > plotTop + 8 ? yTop - 10 : Math.min(yBottom + 10, priceBottom - 8);
-        drawPill(x1 + 3, pillY, entry.label, COLORS.entry, '#fff', 'left');
+        labelItems.push({
+          price: (entry.low + entry.high) / 2,
+          text: entry.label,
+          color: COLORS.entry,
+          bg: COLORS.entry,
+          fg: '#fff',
+          priority: 5,
+        });
       }
       if (Number.isFinite(stop) && stop > priceRange.min && stop < priceRange.max) {
         drawHLine(entry ? Math.max(0, entry.startIndex) : count - 1, stop, COLORS.stop, { dash: [4, 4], width: 1.2 });
-        drawPill(plotRight - 4, yAt(stop) + 11, `손절 ${fmtPrice(stop)}`, 'rgba(248, 113, 113, 0.95)', '#450a0a', 'right', `700 10px ${FONT_FAMILY}`);
+        labelItems.push({
+          price: stop,
+          text: `손절 ${fmtPrice(stop)}`,
+          color: COLORS.stop,
+          bg: COLORS.stop,
+          fg: '#450a0a',
+          priority: 5,
+        });
+      }
+      const anchorIndex = Math.min(fib ? fib.startIndex : count - 1, entry ? entry.startIndex : count - 1);
+      drawLabelColumn(labelItems, clamp(xAt(Math.max(0, anchorIndex)), plotLeft, plotRight));
+      if (channel) {
+        // 내려가는 채널은 상단선 위, 올라가는 채널은 하단선 아래가 비어 있다
+        const chStart = Math.max(0, Math.ceil(channel.startIndex));
+        const falling = channel.slope <= 0;
+        const chY = falling ? yAt(channel.upperAt(chStart)) - 9 : yAt(channel.lowerAt(chStart)) + 10;
+        drawPillClear(
+          xAt(chStart),
+          clamp(chY, priceTop + 9, priceBottom - 9),
+          '추세 채널',
+          'rgba(11, 18, 32, 0.78)',
+          'rgba(96, 165, 250, 0.95)',
+        );
       }
       if (bullFlag?.upperLine?.length === 2) {
         const isBreakout = bullFlag.status === 'breakout';
@@ -747,32 +784,24 @@ function CandleChart({
     // ── 수동 드로잉 라벨 ──
     for (const d of drawings) {
       if (d.type === 'bos') {
-        drawPill(plotRight - 4, yAt(d.price) - 12, 'BOS', COLORS.bos, '#1f2937', 'right');
+        drawPillClear(plotRight - 4, yAt(d.price) - 12, 'BOS', COLORS.bos, '#1f2937', 'right');
       } else if (d.type === 'zone') {
         const left = Math.min(xAt(d.p1.i), xAt(d.p2.i));
         const top = Math.min(yAt(d.p1.price), yAt(d.p2.price));
         const bottom = Math.max(yAt(d.p1.price), yAt(d.p2.price));
         const py = top - 10 > plotTop + 8 ? top - 10 : Math.min(bottom + 10, priceBottom - 8);
-        drawPill(clamp(left, plotLeft, plotRight) + 3, py, 'Entry Long', COLORS.entry, '#fff', 'left');
+        drawPillClear(clamp(left, plotLeft, plotRight) + 3, py, 'Entry Long', COLORS.entry, '#fff', 'left');
       } else if (d.type === 'fib') {
         const low = Math.min(d.p1.price, d.p2.price);
         const high = Math.max(d.p1.price, d.p2.price);
         if (high > low) {
           const x1 = clamp(xAt(Math.min(d.p1.i, d.p2.i)), plotLeft, plotRight);
-          ctx.font = `10px ${FONT_FAMILY}`;
-          ctx.textAlign = 'left';
-          ctx.textBaseline = 'bottom';
-          for (const ratio of [0, 0.786, 1, 1.272, 1.414]) {
-            const p = fibPrice(low, high, ratio);
-            const y = yAt(p);
-            if (y < plotTop + 10 || y > priceBottom - 2) continue;
-            const text = `${ratio} · ${fmtPrice(p)}`;
-            const tw = ctx.measureText(text).width + 6;
-            ctx.fillStyle = 'rgba(11, 18, 32, 0.72)';
-            ctx.fillRect(x1 + 1, y - 13, tw, 13);
-            ctx.fillStyle = COLORS.fib[ratio];
-            ctx.fillText(text, x1 + 4, y - 2.5);
-          }
+          drawLabelColumn([0, 0.786, 1, FIB_TARGET_FROM, FIB_TARGET_TO].map((ratio) => ({
+            price: fibPrice(low, high, ratio),
+            text: `${ratio} · ${fmtPrice(fibPrice(low, high, ratio))}`,
+            color: COLORS.fib[ratio],
+            priority: ratio >= FIB_TARGET_FROM ? 2 : 1,
+          })), x1);
         }
       }
     }
