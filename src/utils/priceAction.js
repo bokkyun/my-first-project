@@ -784,16 +784,16 @@ export function formatRatio(value) {
 
 /**
  * 차트를 처음 보는 사람도 바로 이해하는 한 줄 보는 법.
- * 노란선 = 매입 돌파 기준선(BOS), 보라색 박스 = 매수 추천 구간(되돌림 진입 구간)
+ * 저항선 = 돌파 기준선(BOS), 박스 = 매수 추천 구간(눌림목 · 돌파 후 되돌림 진입 구간)
  */
 export function buildViewGuide(analysis) {
   const bos = analysis?.bos || null;
   const entry = analysis?.entry || null;
   const waiting = bos ? !bos.broken : Boolean(entry && !entry.confirmed);
   if (waiting) {
-    return '💡 보는 법: 아직 노란선(매입 돌파선) 돌파 전이라 대기 중 — 돌파 후 보라색 구간 눌림목에서 매수';
+    return '💡 보는 법: 아직 저항선 돌파 전이라 대기 중 — 저항선을 돌파한 뒤 매수 추천 구간(눌림목)으로 내려오면 매수';
   }
-  return '💡 보는 법: 노란선(매입 돌파선)을 뚫고 올라간 뒤 → 보라색 구간으로 눌릴 때 매수';
+  return '💡 보는 법: 저항선을 뚫고 올라간 뒤 → 매수 추천 구간(눌림목)으로 내려올 때 매수';
 }
 
 // ── Entry Long(되돌림 진입 구간) 판정 ──

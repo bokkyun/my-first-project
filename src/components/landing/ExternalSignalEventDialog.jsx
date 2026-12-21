@@ -18,7 +18,7 @@ const CATEGORY_CONFIG = {
 };
 
 const SIGNAL_DESC = {
-  PRICE_ACTION_ENTRY_LONG: '노란선(매입 돌파선) 돌파 후 보라색 매수 추천 구간으로 눌린 종목',
+  PRICE_ACTION_ENTRY_LONG: '저항선 돌파 후 눌림목(매수 추천 구간)으로 내려온 종목',
   MACD_GOLDEN_CROSS:     'MACD선이 시그널선을 상향 돌파 — 매수 모멘텀 발생',
   MA_GOLDEN_CROSS:       '5일 이동평균이 20일선을 상향 돌파 — 단기 추세 전환',
   PRICE_ABOVE_MA20:      '주가가 20일 이동평균선 위로 올라섬 — 중기 추세 회복',
