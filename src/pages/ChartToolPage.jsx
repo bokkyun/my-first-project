@@ -39,6 +39,7 @@ import {
   evaluateEntryLong,
   formatPriceNumber,
   formatRatio,
+  formatVolumeRatio,
   formatWon,
   shiftAnalysis,
 } from '../utils/priceAction';
@@ -1034,8 +1035,8 @@ function ChartToolPage() {
                       label="돌파 거래량"
                       value={Number.isFinite(analysis.volumeCheck.ratio)
                         ? (analysis.volumeCheck.ok
-                          ? `20일 평균의 ${analysis.volumeCheck.ratio.toFixed(1)}배 ✓ 거래량 확인`
-                          : `⚠️ 20일 평균의 ${analysis.volumeCheck.ratio.toFixed(1)}배 — 거래량 부족`)
+                          ? `20일 평균의 ${formatVolumeRatio(analysis.volumeCheck.ratio)}배 ✓ 거래량 확인`
+                          : `⚠️ 20일 평균의 ${formatVolumeRatio(analysis.volumeCheck.ratio)}배 — 거래량 부족`)
                         : '평균 거래량 0 — 배수 계산 불가'}
                       sub={Number.isFinite(analysis.volumeCheck.ratio)
                         ? `돌파 봉 ${formatVolume(analysis.volumeCheck.volume)} ÷ 직전 ${BREAKOUT_VOLUME_PERIOD}봉 평균 ${formatVolume(analysis.volumeCheck.avgVolume)} · 기준 ${analysis.volumeCheck.minRatio ?? BREAKOUT_VOLUME_MIN_RATIO}배 이상`

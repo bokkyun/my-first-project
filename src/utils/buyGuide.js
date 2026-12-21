@@ -1,4 +1,4 @@
-import { BREAKOUT_VOLUME_MIN_RATIO, formatRatio, formatWon } from './priceAction';
+import { BREAKOUT_VOLUME_MIN_RATIO, formatRatio, formatVolumeRatio, formatWon } from './priceAction';
 
 /**
  * 한눈에 보는 매수 가이드 계산 로직 (순수 함수)
@@ -81,7 +81,7 @@ export function buildBuyGuide(analysis, entryEval) {
     if (volumeOk === false) {
       tone = 'warn';
       headline = '⚠️ 구간 안이지만 돌파 거래량 부족';
-      explain = `지금 가격이 가장 효율적인 매수 구간(${formatWon(low)}~${formatWon(high)}) 안에 있지만, 돌파할 때 거래량이 20일 평균의 ${volumeRatio.toFixed(1)}배로 ${minVolumeRatio}배에 못 미쳐요. 거래량이 붙은 돌파가 확인될 때까지는 신호로 보지 않아요.`;
+      explain = `지금 가격이 가장 효율적인 매수 구간(${formatWon(low)}~${formatWon(high)}) 안에 있지만, 돌파할 때 거래량이 20일 평균의 ${formatVolumeRatio(volumeRatio)}배로 ${minVolumeRatio}배에 못 미쳐요. 거래량이 붙은 돌파가 확인될 때까지는 신호로 보지 않아요.`;
     } else {
       tone = 'good';
       headline = '🟢 지금 매수 효율 구간 안입니다';
@@ -154,10 +154,10 @@ export function buildBuyGuide(analysis, entryEval) {
   const volumeTone = volumeOk === true ? 'good' : volumeOk === false ? 'warn' : 'wait';
   const volumeText = volumeRatio != null
     ? (volumeOk === true
-      ? `📊 돌파 거래량: 20일 평균의 ${volumeRatio.toFixed(1)}배 ✓ 거래량 확인 (기준 ${minVolumeRatio}배 이상)`
+      ? `📊 돌파 거래량: 20일 평균의 ${formatVolumeRatio(volumeRatio)}배 ✓ 거래량 확인 (기준 ${minVolumeRatio}배 이상)`
       : volumeOk === false
-        ? `📊 돌파 거래량: 20일 평균의 ${volumeRatio.toFixed(1)}배 ⚠️ 거래량 부족 (기준 ${minVolumeRatio}배 이상 필요)`
-        : `📊 돌파 거래량: 20일 평균의 ${volumeRatio.toFixed(1)}배 — 평균 거래량 정보 없음`)
+        ? `📊 돌파 거래량: 20일 평균의 ${formatVolumeRatio(volumeRatio)}배 ⚠️ 거래량 부족 (기준 ${minVolumeRatio}배 이상 필요)`
+        : `📊 돌파 거래량: 20일 평균의 ${formatVolumeRatio(volumeRatio)}배 — 평균 거래량 정보 없음`)
     : `📊 돌파 거래량: 돌파할 때 거래량이 20일 평균의 ${minVolumeRatio}배 이상이어야 신호로 인정`;
 
   return {

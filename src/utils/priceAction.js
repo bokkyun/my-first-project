@@ -831,6 +831,12 @@ export function formatWon(value) {
   return `${formatPriceNumber(value)}원`;
 }
 
+/** 거래량 배수 표시: 소수 둘째 자리까지 반올림하고 끝의 0은 뺀다 (1.49 / 1.8 / 0.6) */
+export function formatVolumeRatio(ratio) {
+  if (!Number.isFinite(ratio)) return '-';
+  return String(Math.round(ratio * 100) / 100);
+}
+
 /** 손익비 표시: 위험 1 대비 기대 수익 (예: 1 : 2.82) */
 export function formatRatio(value) {
   if (!Number.isFinite(value)) return '-';
@@ -852,7 +858,7 @@ export function buildViewGuide(analysis) {
   // 돌파 완료: 거래량 조건 한 줄 (돌파 봉 거래량이 20일 평균의 1.5배 이상이어야 신호로 인정)
   let volumeNote;
   if (volumeCheck && Number.isFinite(volumeCheck.ratio)) {
-    const ratioText = `20일 평균의 ${volumeCheck.ratio.toFixed(1)}배`;
+    const ratioText = `20일 평균의 ${formatVolumeRatio(volumeCheck.ratio)}배`;
     volumeNote = volumeCheck.ok
       ? `돌파 거래량 ${ratioText} ✓ — 돌파할 때 거래량이 20일 평균의 ${BREAKOUT_VOLUME_MIN_RATIO}배 이상이어야 신호로 인정`
       : `⚠️ 돌파 거래량이 ${ratioText}로 부족 — 돌파할 때 거래량이 20일 평균의 ${BREAKOUT_VOLUME_MIN_RATIO}배 이상이어야 신호로 인정`;

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FIB_TARGET_FROM, FIB_TARGET_TO, priceDecimals } from '../../utils/priceAction';
+import { FIB_TARGET_FROM, FIB_TARGET_TO, formatVolumeRatio, priceDecimals } from '../../utils/priceAction';
 import { boxesOverlap, pickColumnRight, stackLabels } from '../../utils/chartLabels';
 
 /**
@@ -771,7 +771,7 @@ function CandleChart({
           // 돌파 완료 시 거래량 배수도 짧게 붙인다 (좁은 화면은 공간이 없어 생략 — 요약 패널에 표시)
           const volCheck = bos.broken ? (analysis.volumeCheck || null) : null;
           const volSuffix = volCheck && Number.isFinite(volCheck.ratio) && W >= 420
-            ? ` · 거래량 ${volCheck.ratio.toFixed(1)}배 ${volCheck.ok ? '✓' : '⚠️'}`
+            ? ` · 거래량 ${formatVolumeRatio(volCheck.ratio)}배 ${volCheck.ok ? '✓' : '⚠️'}`
             : '';
           labelItems.push({
             price: bos.level,
