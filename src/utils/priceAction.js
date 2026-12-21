@@ -12,6 +12,11 @@ export const FIB_TARGET_TO = 1.414;
 /** 자동 분석에 쓰는 봉 수. 화면에 몇 봉을 보여주든 분석은 항상 이 기간으로 한다. */
 export const ANALYSIS_BARS = 120;
 
+/** 돌파 거래량 확인: 돌파 봉 직전 몇 봉 평균 거래량과 비교할지 */
+export const BREAKOUT_VOLUME_PERIOD = 20;
+/** 돌파 거래량 확인: 돌파 봉 거래량 ÷ 직전 20봉 평균 거래량이 이 배수 이상이면 거래량 확인 */
+export const BREAKOUT_VOLUME_MIN_RATIO = 1.5;
+
 function clamp(value, lo, hi) {
   return Math.min(hi, Math.max(lo, value));
 }
@@ -267,6 +272,38 @@ function detectBos(candles, pivots) {
   if (!pending && highs.length > 0) pending = highs[highs.length - 1];
   if (!pending) return null;
   return { level: pending.price, pivotIndex: pending.index, breakIndex: null, broken: false };
+}
+
+/**
+ * 돌파 거래량 확인
+ * - 돌파 봉(breakIndex)의 거래량 ÷ 직전 period봉 평균 거래량 = ratio
+ * - ratio >= minRatio 이면 거래량 확인(ok = true), 미만이면 ok = false
+ * - breakIndex가 유효하지 않거나 직전 봉이 period개보다 적으면 null
+ * - 직전 평균 거래량이 0 이하이면 ratio = null, ok = null
+ * 반환: { breakIndex, volume, avgVolume, ratio, minRatio, ok }
+ */
+export function computeBreakoutVolume(
+  candles,
+  breakIndex,
+  { period = BREAKOUT_VOLUME_PERIOD, minRatio = BREAKOUT_VOLUME_MIN_RATIO } = {},
+) {
+  const list = Array.isArray(candles) ? candles : [];
+  const n = list.length;
+  if (!Number.isInteger(breakIndex) || breakIndex < 0 || breakIndex >= n) return null;
+  if (!Number.isInteger(period) || period <= 0 || breakIndex < period) return null;
+  const volume = Number(list[breakIndex]?.volume);
+  if (!Number.isFinite(volume)) return null;
+  let sum = 0;
+  for (let i = breakIndex - period; i < breakIndex; i += 1) {
+    const v = Number(list[i]?.volume);
+    if (!Number.isFinite(v)) return null;
+    sum += v;
+  }
+  const avgVolume = sum / period;
+  if (!Number.isFinite(avgVolume)) return null;
+  const ratio = avgVolume > 0 ? volume / avgVolume : null;
+  const ok = ratio == null ? null : ratio >= minRatio;
+  return { breakIndex, volume, avgVolume, ratio, minRatio, ok };
 }
 
 function argMax(arr, from, to, key) {
@@ -561,6 +598,10 @@ export function shiftAnalysis(analysis, offset) {
       upperAt: (i) => channel.upperAt(i - offset),
     },
     bos: bos && { ...bos, pivotIndex: move(bos.pivotIndex), breakIndex: move(bos.breakIndex) },
+    volumeCheck: analysis.volumeCheck && {
+      ...analysis.volumeCheck,
+      breakIndex: move(analysis.volumeCheck.breakIndex),
+    },
     entry: entry && {
       ...entry,
       startIndex: move(entry.startIndex),
@@ -613,8 +654,21 @@ export function analyzePriceAction(candles) {
   const trendLabel = trend === 'up' ? '상승 추세' : trend === 'down' ? '하락 추세' : '박스권';
 
   const channel = buildChannel(list, pivots, trend);
-  const bos = detectBos(list, pivots);
+  let bos = detectBos(list, pivots);
   const bullFlag = detectBullFlag(list);
+
+  // ── 돌파 거래량 확인: 돌파가 완료되면 돌파 봉 거래량 ÷ 직전 20봉 평균 ──
+  // 돌파 전(대기) 상태에서는 volumeCheck = null
+  const volumeCheck = bos && bos.broken && bos.breakIndex != null
+    ? computeBreakoutVolume(list, bos.breakIndex)
+    : null;
+  if (bos && bos.broken) {
+    bos = {
+      ...bos,
+      volumeRatio: volumeCheck ? volumeCheck.ratio : null,
+      volumeOk: volumeCheck ? volumeCheck.ok : null,
+    };
+  }
 
   // ── BOS 이후 임펄스 구간(저점 → 고점)으로 피보나치 계산 ──
   let legLowIndex = null;
@@ -730,6 +784,7 @@ export function analyzePriceAction(candles) {
     lastDate: list[n - 1].date,
     channel,
     bos,
+    volumeCheck,
     entry,
     fib,
     stop,
@@ -789,11 +844,22 @@ export function formatRatio(value) {
 export function buildViewGuide(analysis) {
   const bos = analysis?.bos || null;
   const entry = analysis?.entry || null;
+  const volumeCheck = analysis?.volumeCheck || null;
   const waiting = bos ? !bos.broken : Boolean(entry && !entry.confirmed);
   if (waiting) {
     return '💡 보는 법: 아직 저항선 돌파 전이라 대기 중 — 저항선을 돌파한 뒤 매수 추천 구간(눌림목)으로 내려오면 매수';
   }
-  return '💡 보는 법: 저항선을 뚫고 올라간 뒤 → 매수 추천 구간(눌림목)으로 내려올 때 매수';
+  // 돌파 완료: 거래량 조건 한 줄 (돌파 봉 거래량이 20일 평균의 1.5배 이상이어야 신호로 인정)
+  let volumeNote;
+  if (volumeCheck && Number.isFinite(volumeCheck.ratio)) {
+    const ratioText = `20일 평균의 ${volumeCheck.ratio.toFixed(1)}배`;
+    volumeNote = volumeCheck.ok
+      ? `돌파 거래량 ${ratioText} ✓ — 돌파할 때 거래량이 20일 평균의 ${BREAKOUT_VOLUME_MIN_RATIO}배 이상이어야 신호로 인정`
+      : `⚠️ 돌파 거래량이 ${ratioText}로 부족 — 돌파할 때 거래량이 20일 평균의 ${BREAKOUT_VOLUME_MIN_RATIO}배 이상이어야 신호로 인정`;
+  } else {
+    volumeNote = `돌파할 때 거래량이 20일 평균의 ${BREAKOUT_VOLUME_MIN_RATIO}배 이상이어야 신호로 인정`;
+  }
+  return `💡 보는 법: 저항선을 뚫고 올라간 뒤 → 매수 추천 구간(눌림목)으로 내려올 때 매수 · ${volumeNote}`;
 }
 
 // ── Entry Long(되돌림 진입 구간) 판정 ──
@@ -805,10 +871,17 @@ export const ENTRY_MIN_RR1 = 1.5; // 1차 목표(1.272) 기준 최소 손익비
  * - inEntryZone: BOS 돌파가 확인된 진입 구간 안
  * - inWatchZone: 아직 돌파 전인 관심 구간 안 (진입 신호 아님)
  * - rr1·rr2: 현재가에 샀을 때의 손익비
- * - qualifies: 진입 구간 안이고 현재가 손익비(1차 목표)가 minRr1 이상
+ * - volumeOk·volumeRatio: 돌파 봉 거래량 ÷ 직전 20봉 평균 (돌파 전이거나 정보가 없으면 null)
+ * - qualifies: 진입 구간 안이고 현재가 손익비(1차 목표)가 minRr1 이상이고
+ *   돌파 거래량이 부족하지 않을 것 (volumeOk !== false — 거래량 정보가 아예 없으면 통과)
  */
 export function evaluateEntryLong(analysis, { tolerance = ENTRY_ZONE_TOLERANCE, minRr1 = ENTRY_MIN_RR1 } = {}) {
   const entry = analysis?.entry;
+  const volumeCheck = analysis?.volumeCheck || null;
+  const volumeOkRaw = volumeCheck ? volumeCheck.ok : analysis?.bos?.volumeOk;
+  const volumeOk = volumeOkRaw === true || volumeOkRaw === false ? volumeOkRaw : null;
+  const volumeRatioRaw = volumeCheck ? volumeCheck.ratio : analysis?.bos?.volumeRatio;
+  const volumeRatio = Number.isFinite(volumeRatioRaw) ? volumeRatioRaw : null;
   const out = {
     hasEntry: Boolean(entry),
     inEntryZone: false,
@@ -816,6 +889,8 @@ export function evaluateEntryLong(analysis, { tolerance = ENTRY_ZONE_TOLERANCE, 
     qualifies: false,
     rr1: null,
     rr2: null,
+    volumeOk,
+    volumeRatio,
   };
   if (!entry) return out;
   const price = analysis.currentPrice;
@@ -831,6 +906,6 @@ export function evaluateEntryLong(analysis, { tolerance = ENTRY_ZONE_TOLERANCE, 
     && price <= entry.high * (1 + tolerance);
   out.inEntryZone = Boolean(inZone && entry.confirmed);
   out.inWatchZone = Boolean(inZone && !entry.confirmed);
-  out.qualifies = Boolean(out.inEntryZone && rr1 != null && rr1 >= minRr1);
+  out.qualifies = Boolean(out.inEntryZone && rr1 != null && rr1 >= minRr1 && volumeOk !== false);
   return out;
 }

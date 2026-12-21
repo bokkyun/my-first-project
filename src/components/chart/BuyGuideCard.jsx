@@ -26,6 +26,12 @@ const BOX_TONES = {
   rrBad: { bg: '#fef2f2', border: '#fecaca', accent: '#b91c1c' },
 };
 
+const VOLUME_TONES = {
+  good: { bg: '#ecfdf5', border: '#a7f3d0', accent: '#047857' },
+  warn: { bg: '#fff7ed', border: '#fed7aa', accent: '#c2410c' },
+  wait: { bg: '#f8fafc', border: '#e2e8f0', accent: '#475569' },
+};
+
 function GuideBox({ label, value, sub, tone, tag }) {
   return (
     <Box
@@ -149,6 +155,32 @@ export default function BuyGuideCard({ stock, analysis, entryEval }) {
           {buildViewGuide(analysis)}
         </Typography>
       </Box>
+
+      {/* 돌파 거래량 조건 한 줄 */}
+      {guide.volume ? (
+        <Box
+          sx={{
+            px: 1,
+            py: 0.6,
+            borderRadius: 1.5,
+            bgcolor: (VOLUME_TONES[guide.volume.tone] || VOLUME_TONES.wait).bg,
+            border: `1px solid ${(VOLUME_TONES[guide.volume.tone] || VOLUME_TONES.wait).border}`,
+            mb: { xs: 1, sm: 1.25 },
+          }}
+        >
+          <Typography
+            sx={{
+              fontSize: { xs: '0.74rem', sm: '0.78rem' },
+              fontWeight: 800,
+              color: (VOLUME_TONES[guide.volume.tone] || VOLUME_TONES.wait).accent,
+              lineHeight: 1.45,
+              wordBreak: 'keep-all',
+            }}
+          >
+            {guide.volume.text}
+          </Typography>
+        </Box>
+      ) : null}
 
       {/* 4가지 핵심 숫자 */}
       <Box

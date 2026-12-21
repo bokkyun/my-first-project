@@ -768,9 +768,14 @@ function CandleChart({
             ctx.arc(bx, y, 3, 0, Math.PI * 2);
             ctx.fill();
           }
+          // 돌파 완료 시 거래량 배수도 짧게 붙인다 (좁은 화면은 공간이 없어 생략 — 요약 패널에 표시)
+          const volCheck = bos.broken ? (analysis.volumeCheck || null) : null;
+          const volSuffix = volCheck && Number.isFinite(volCheck.ratio) && W >= 420
+            ? ` · 거래량 ${volCheck.ratio.toFixed(1)}배 ${volCheck.ok ? '✓' : '⚠️'}`
+            : '';
           labelItems.push({
             price: bos.level,
-            text: `${bos.broken ? '돌파 완료' : '돌파 시 매입검토'} ${fmtPrice(bos.level)}`,
+            text: `${bos.broken ? '돌파 완료' : '돌파 시 매입검토'} ${fmtPrice(bos.level)}${volSuffix}`,
             color: COLORS.bos,
             bg: COLORS.bos,
             fg: '#1f2937',

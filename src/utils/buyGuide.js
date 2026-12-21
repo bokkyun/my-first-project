@@ -1,4 +1,4 @@
-import { formatRatio, formatWon } from './priceAction';
+import { BREAKOUT_VOLUME_MIN_RATIO, formatRatio, formatWon } from './priceAction';
 
 /**
  * 한눈에 보는 매수 가이드 계산 로직 (순수 함수)
@@ -43,6 +43,7 @@ function zoneGapText(price, low, high) {
  *   stop: { value: string, sub: string },
  *   target: { value: string, sub: string },
  *   rr: { tone: 'rrGood' | 'rrMid' | 'rrBad', value: string, sub: string },
+ *   volume: { tone: 'good' | 'warn' | 'wait', text: string },
  * }}
  */
 export function buildBuyGuide(analysis, entryEval) {
@@ -59,6 +60,10 @@ export function buildBuyGuide(analysis, entryEval) {
   const belowStop = cur?.state === 'belowStop';
   const pastTarget = cur?.state === 'pastTarget';
   const inEntryZone = Boolean(entryEval?.inEntryZone);
+  const volumeCheck = analysis.volumeCheck || null;
+  const volumeRatio = Number.isFinite(volumeCheck?.ratio) ? volumeCheck.ratio : null;
+  const volumeOk = volumeCheck && (volumeCheck.ok === true || volumeCheck.ok === false) ? volumeCheck.ok : null;
+  const minVolumeRatio = Number.isFinite(volumeCheck?.minRatio) ? volumeCheck.minRatio : BREAKOUT_VOLUME_MIN_RATIO;
 
   // ── 한 줄 결론 ──
   let tone = 'watch';
@@ -73,13 +78,19 @@ export function buildBuyGuide(analysis, entryEval) {
     headline = '🛑 손절 기준 아래 · 지금은 관망 권장';
     explain = `지금 가격이 손절 기준(${formatWon(stop)}) 아래로 내려왔어요. 지금 사면 손실이 커지기 쉬우니 지켜보는 게 좋아요.`;
   } else if (inEntryZone) {
-    tone = 'good';
-    headline = '🟢 지금 매수 효율 구간 안입니다';
-    const extra = [
-      Number.isFinite(pctDiff(price, stop)) ? `손절까지 ${fmtPct(pctDiff(price, stop))}` : '',
-      rr && Number.isFinite(rr.target1) ? `1차 익절 목표까지 ${fmtPct(pctDiff(price, rr.target1))}` : '',
-    ].filter(Boolean).join(', ');
-    explain = `지금 가격이 가장 효율적인 매수 구간(${formatWon(low)}~${formatWon(high)}) 안에 있어요.${extra ? ` 여기서 사면 ${extra}예요.` : ''}`;
+    if (volumeOk === false) {
+      tone = 'warn';
+      headline = '⚠️ 구간 안이지만 돌파 거래량 부족';
+      explain = `지금 가격이 가장 효율적인 매수 구간(${formatWon(low)}~${formatWon(high)}) 안에 있지만, 돌파할 때 거래량이 20일 평균의 ${volumeRatio.toFixed(1)}배로 ${minVolumeRatio}배에 못 미쳐요. 거래량이 붙은 돌파가 확인될 때까지는 신호로 보지 않아요.`;
+    } else {
+      tone = 'good';
+      headline = '🟢 지금 매수 효율 구간 안입니다';
+      const extra = [
+        Number.isFinite(pctDiff(price, stop)) ? `손절까지 ${fmtPct(pctDiff(price, stop))}` : '',
+        rr && Number.isFinite(rr.target1) ? `1차 익절 목표까지 ${fmtPct(pctDiff(price, rr.target1))}` : '',
+      ].filter(Boolean).join(', ');
+      explain = `지금 가격이 가장 효율적인 매수 구간(${formatWon(low)}~${formatWon(high)}) 안에 있어요.${extra ? ` 여기서 사면 ${extra}예요.` : ''}`;
+    }
   } else if (confirmed && price > high) {
     tone = 'wait';
     headline = '⏳ 돌파 후 상승 중 · 눌림목 대기';
@@ -139,6 +150,16 @@ export function buildBuyGuide(analysis, entryEval) {
     ? `1원 손실 위험 대비 ${ratio1.toFixed(2)}원 기대 수익`
     : '손익비를 계산하지 못했어요';
 
+  // ── 5. 돌파 거래량 조건 ──
+  const volumeTone = volumeOk === true ? 'good' : volumeOk === false ? 'warn' : 'wait';
+  const volumeText = volumeRatio != null
+    ? (volumeOk === true
+      ? `📊 돌파 거래량: 20일 평균의 ${volumeRatio.toFixed(1)}배 ✓ 거래량 확인 (기준 ${minVolumeRatio}배 이상)`
+      : volumeOk === false
+        ? `📊 돌파 거래량: 20일 평균의 ${volumeRatio.toFixed(1)}배 ⚠️ 거래량 부족 (기준 ${minVolumeRatio}배 이상 필요)`
+        : `📊 돌파 거래량: 20일 평균의 ${volumeRatio.toFixed(1)}배 — 평균 거래량 정보 없음`)
+    : `📊 돌파 거래량: 돌파할 때 거래량이 20일 평균의 ${minVolumeRatio}배 이상이어야 신호로 인정`;
+
   return {
     price,
     tone,
@@ -161,6 +182,10 @@ export function buildBuyGuide(analysis, entryEval) {
       tone: rrTone,
       value: ratio1 != null ? formatRatio(ratio1) : '-',
       sub: rrSub,
+    },
+    volume: {
+      tone: volumeTone,
+      text: volumeText,
     },
   };
 }

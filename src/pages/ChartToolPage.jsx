@@ -31,6 +31,8 @@ import WinRateCard from '../components/chart/WinRateCard';
 import PublicFooter from '../components/common/PublicFooter';
 import {
   ANALYSIS_BARS,
+  BREAKOUT_VOLUME_MIN_RATIO,
+  BREAKOUT_VOLUME_PERIOD,
   analyzePriceAction,
   buildTpPlan,
   buildViewGuide,
@@ -107,6 +109,14 @@ const TP_LEGEND_ITEMS = [
 function formatSignedWon(value) {
   if (!Number.isFinite(value)) return '-';
   return `${value > 0 ? '+' : ''}${formatWon(value)}`;
+}
+
+/** 거래량 표기 (예: 1.2억 / 3,456만 / 12,345) */
+function formatVolume(value) {
+  if (!Number.isFinite(value)) return '-';
+  if (value >= 100000000) return `${(value / 100000000).toFixed(1)}억`;
+  if (value >= 10000) return `${(value / 10000).toFixed(value >= 1000000 ? 0 : 1)}만`;
+  return Math.round(value).toLocaleString('ko-KR');
 }
 
 const RR_TONES = {
@@ -1017,6 +1027,20 @@ function ChartToolPage() {
                       value={formatWon(analysis.bos.level)}
                       sub={analysis.bos.broken ? '종가로 돌파 완료 — 지지 여부 확인 구간' : `돌파 대기 — 종가가 ${formatWon(analysis.bos.level)} 위로 마감하면 돌파 완료`}
                       color="#b45309"
+                    />
+                  ) : null}
+                  {analysis.volumeCheck ? (
+                    <StatRow
+                      label="돌파 거래량"
+                      value={Number.isFinite(analysis.volumeCheck.ratio)
+                        ? (analysis.volumeCheck.ok
+                          ? `20일 평균의 ${analysis.volumeCheck.ratio.toFixed(1)}배 ✓ 거래량 확인`
+                          : `⚠️ 20일 평균의 ${analysis.volumeCheck.ratio.toFixed(1)}배 — 거래량 부족`)
+                        : '평균 거래량 0 — 배수 계산 불가'}
+                      sub={Number.isFinite(analysis.volumeCheck.ratio)
+                        ? `돌파 봉 ${formatVolume(analysis.volumeCheck.volume)} ÷ 직전 ${BREAKOUT_VOLUME_PERIOD}봉 평균 ${formatVolume(analysis.volumeCheck.avgVolume)} · 기준 ${analysis.volumeCheck.minRatio ?? BREAKOUT_VOLUME_MIN_RATIO}배 이상`
+                        : `직전 ${BREAKOUT_VOLUME_PERIOD}봉 평균 거래량이 0이라 배수를 계산할 수 없어요`}
+                      color={analysis.volumeCheck.ok ? '#059669' : '#b45309'}
                     />
                   ) : null}
                   {analysis.entry ? (
