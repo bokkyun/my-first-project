@@ -553,6 +553,94 @@ export function detectBullFlag(candles) {
   return null;
 }
 
+// ── FVG (Fair Value Gap, 페어 밸류 갭) 탐지 ──
+// 3봉 패턴의 가운데 봉이 급등·급락 임펄스일 때 앞봉과 뒤봉 사이에 생기는 가격 공백.
+// - 불리시(상승): 앞봉 고가 < 뒤봉 저가 → 갭 구간 [앞봉 고가, 뒤봉 저가]
+// - 베어리시(하락): 앞봉 저가 > 뒤봉 고가 → 갭 구간 [뒤봉 고가, 앞봉 저가]
+// 유효(미충족) 판정: 이후 봉이 갭을 '완전히' 메우면(불리시는 저가가 갭 아래 끝 이하,
+// 베어리시는 고가가 갭 위 끝 이상) 무효 처리한다. 50%만 메운 상태(갭 중간값까지 되돌림)는
+// 트레이딩뷰 등 차트 라이브러리 관례대로 미충족 FVG로 유지한다.
+export const FVG_LOOKBACK = ANALYSIS_BARS;
+export const FVG_MAX_COUNT = 5;
+
+export function detectFvg(candles, { lookback = FVG_LOOKBACK, entry = null } = {}) {
+  const list = Array.isArray(candles) ? candles : [];
+  const n = list.length;
+  if (n < 3) return [];
+  const window = Math.max(3, Number.isFinite(Number(lookback)) ? Number(lookback) : FVG_LOOKBACK);
+  const from = Math.max(1, n - window);
+  const entryLow = Number.isFinite(entry?.low) ? entry.low : null;
+  const entryHigh = Number.isFinite(entry?.high) ? entry.high : null;
+  const out = [];
+
+  for (let i = from; i < n - 1; i += 1) {
+    const prev = list[i - 1];
+    const mid = list[i];
+    const next = list[i + 1];
+    if (!isValidCandle(prev) || !isValidCandle(mid) || !isValidCandle(next)) continue;
+    let direction = null;
+    let low = 0;
+    let high = 0;
+    if (prev.high < next.low) {
+      direction = 'bullish';
+      low = prev.high;
+      high = next.low;
+    } else if (prev.low > next.high) {
+      direction = 'bearish';
+      low = next.high;
+      high = prev.low;
+    }
+    if (!direction || !(high > low)) continue;
+
+    // 갭 확정 봉(i+1) 다음 봉부터 갭을 얼마나 메웠는지 확인
+    let filled = false;
+    let filledAtIndex = null;
+    let deepest = direction === 'bullish' ? Infinity : -Infinity;
+    for (let j = i + 2; j < n; j += 1) {
+      const c = list[j];
+      if (direction === 'bullish') {
+        deepest = Math.min(deepest, c.low);
+        if (c.low <= low) {
+          filled = true;
+          filledAtIndex = j;
+          break;
+        }
+      } else {
+        deepest = Math.max(deepest, c.high);
+        if (c.high >= high) {
+          filled = true;
+          filledAtIndex = j;
+          break;
+        }
+      }
+    }
+    const fillExtent = Number.isFinite(deepest)
+      ? (direction === 'bullish' ? (high - deepest) / (high - low) : (deepest - low) / (high - low))
+      : 0;
+    const fillRatio = filled ? 1 : Math.round(clamp(fillExtent, 0, 1) * 100) / 100;
+
+    out.push({
+      direction,
+      low,
+      high,
+      startIndex: i - 1, // 3봉 패턴의 앞봉
+      patternIndex: i, // 가운데 임펄스 봉
+      createdAtIndex: i + 1, // 갭을 확정한 뒤봉 (차트 박스는 이 봉부터)
+      endIndex: filled ? filledAtIndex : n - 1, // 유효 구간 끝 (미충족이면 현재 봉까지)
+      createdDate: next.date || null,
+      filled,
+      filledAtIndex,
+      filledDate: filledAtIndex != null ? (list[filledAtIndex]?.date || null) : null,
+      fillRatio,
+      overlapsEntry: entryLow != null && entryHigh != null && low < entryHigh && high > entryLow,
+    });
+  }
+
+  // 최신(갭 확정 봉이 뒤일수록) 먼저
+  out.sort((a, b) => (b.createdAtIndex - a.createdAtIndex) || (b.patternIndex - a.patternIndex));
+  return out;
+}
+
 /**
  * 특정 가격에 샀을 때의 손익비.
  * state: 'ok' | 'belowStop'(이미 손절가 이하) | 'pastTarget'(이미 1차 목표 이상)
@@ -581,7 +669,7 @@ export function riskRewardAt(price, stop, target1, target2) {
 export function shiftAnalysis(analysis, offset) {
   if (!analysis || !offset) return analysis;
   const move = (i) => (Number.isFinite(i) ? i + offset : i);
-  const { channel, bos, entry, fib, bullFlag } = analysis;
+  const { channel, bos, entry, fib, bullFlag, fvgs } = analysis;
   const moveLine = (line) => line.map((p) => ({ ...p, idx: move(p.idx) }));
   return {
     ...analysis,
@@ -621,6 +709,14 @@ export function shiftAnalysis(analysis, offset) {
       upperLine: moveLine(bullFlag.upperLine),
       lowerLine: moveLine(bullFlag.lowerLine),
     },
+    fvgs: (fvgs || []).map((f) => ({
+      ...f,
+      startIndex: move(f.startIndex),
+      patternIndex: move(f.patternIndex),
+      createdAtIndex: move(f.createdAtIndex),
+      endIndex: move(f.endIndex),
+      filledAtIndex: move(f.filledAtIndex),
+    })),
   };
 }
 
@@ -750,6 +846,15 @@ export function analyzePriceAction(candles) {
     };
   }
 
+  // ── FVG(페어 밸류 갭): 최근 ANALYSIS_BARS봉 안의 미충족 갭을 최신순으로 상위 N개 ──
+  const fvgs = detectFvg(list, { lookback: ANALYSIS_BARS, entry })
+    .filter((f) => !f.filled)
+    .slice(0, FVG_MAX_COUNT)
+    .map((f) => ({
+      ...f,
+      pricePosition: currentPrice > f.high ? 'above' : currentPrice < f.low ? 'below' : 'inside',
+    }));
+
   // ── 손절가 · 목표가 · 손익비 ──
   let stop = null;
   let riskReward = null;
@@ -790,6 +895,7 @@ export function analyzePriceAction(candles) {
     stop,
     riskReward,
     bullFlag,
+    fvgs,
   };
 }
 
@@ -852,8 +958,10 @@ export function buildViewGuide(analysis) {
   const entry = analysis?.entry || null;
   const volumeCheck = analysis?.volumeCheck || null;
   const waiting = bos ? !bos.broken : Boolean(entry && !entry.confirmed);
+  const overlapFvg = (analysis?.fvgs || []).find((f) => f.overlapsEntry);
+  const fvgHighlight = overlapFvg ? ' · ✨ FVG(페어 밸류 갭)가 눌림목 구간과 겹침 — 더 좋은 자리' : '';
   if (waiting) {
-    return '💡 보는 법: 아직 저항선 돌파 전이라 대기 중 — 저항선을 돌파한 뒤 매수 추천 구간(눌림목)으로 내려오면 매수';
+    return `💡 보는 법: 아직 저항선 돌파 전이라 대기 중 — 저항선을 돌파한 뒤 매수 추천 구간(눌림목)으로 내려오면 매수${fvgHighlight}`;
   }
   // 돌파 완료: 거래량 조건 한 줄 (돌파 봉 거래량이 20일 평균의 1.5배 이상이어야 신호로 인정)
   let volumeNote;
@@ -865,7 +973,7 @@ export function buildViewGuide(analysis) {
   } else {
     volumeNote = `돌파할 때 거래량이 20일 평균의 ${BREAKOUT_VOLUME_MIN_RATIO}배 이상이어야 신호로 인정`;
   }
-  return `💡 보는 법: 저항선을 뚫고 올라간 뒤 → 매수 추천 구간(눌림목)으로 내려올 때 매수 · ${volumeNote}`;
+  return `💡 보는 법: 저항선을 뚫고 올라간 뒤 → 매수 추천 구간(눌림목)으로 내려올 때 매수 · ${volumeNote}${fvgHighlight}`;
 }
 
 // ── Entry Long(되돌림 진입 구간) 판정 ──

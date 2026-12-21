@@ -32,6 +32,13 @@ const VOLUME_TONES = {
   wait: { bg: '#f8fafc', border: '#e2e8f0', accent: '#475569' },
 };
 
+// FVG(페어 밸류 갭) 한 줄: gold = 눌림목 구간과 겹침(강조) · pink = 불리시 · slate = 베어리시/없음
+const FVG_TONES = {
+  gold: { bg: '#fefce8', border: '#fde047', accent: '#854d0e' },
+  pink: { bg: '#fdf2f8', border: '#fbcfe8', accent: '#9d174d' },
+  slate: { bg: '#f8fafc', border: '#e2e8f0', accent: '#475569' },
+};
+
 function GuideBox({ label, value, sub, tone, tag }) {
   return (
     <Box
@@ -178,6 +185,32 @@ export default function BuyGuideCard({ stock, analysis, entryEval }) {
             }}
           >
             {guide.volume.text}
+          </Typography>
+        </Box>
+      ) : null}
+
+      {/* FVG(페어 밸류 갭) 한 줄 — 눌림목 구간과 겹치면 금색으로 강조 */}
+      {guide.fvg ? (
+        <Box
+          sx={{
+            px: 1,
+            py: 0.6,
+            borderRadius: 1.5,
+            bgcolor: (FVG_TONES[guide.fvg.tone] || FVG_TONES.slate).bg,
+            border: `1px solid ${(FVG_TONES[guide.fvg.tone] || FVG_TONES.slate).border}`,
+            mb: { xs: 1, sm: 1.25 },
+          }}
+        >
+          <Typography
+            sx={{
+              fontSize: { xs: '0.74rem', sm: '0.78rem' },
+              fontWeight: 800,
+              color: (FVG_TONES[guide.fvg.tone] || FVG_TONES.slate).accent,
+              lineHeight: 1.45,
+              wordBreak: 'keep-all',
+            }}
+          >
+            {guide.fvg.text}
           </Typography>
         </Box>
       ) : null}

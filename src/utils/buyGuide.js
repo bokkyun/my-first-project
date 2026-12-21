@@ -1,4 +1,4 @@
-import { BREAKOUT_VOLUME_MIN_RATIO, formatRatio, formatVolumeRatio, formatWon } from './priceAction';
+import { ANALYSIS_BARS, BREAKOUT_VOLUME_MIN_RATIO, formatRatio, formatVolumeRatio, formatWon } from './priceAction';
 
 /**
  * 한눈에 보는 매수 가이드 계산 로직 (순수 함수)
@@ -160,6 +160,27 @@ export function buildBuyGuide(analysis, entryEval) {
         : `📊 돌파 거래량: 20일 평균의 ${formatVolumeRatio(volumeRatio)}배 — 평균 거래량 정보 없음`)
     : `📊 돌파 거래량: 돌파할 때 거래량이 20일 평균의 ${minVolumeRatio}배 이상이어야 신호로 인정`;
 
+  // ── 6. FVG(페어 밸류 갭) 한 줄 — 미충족 갭 최신순, 눌림목 구간과 겹치면 강조 ──
+  const fvgs = Array.isArray(analysis.fvgs) ? analysis.fvgs : [];
+  const overlapFvg = fvgs.find((f) => f.overlapsEntry) || null;
+  const fvgDirLabel = (f) => (f.direction === 'bullish' ? '불리시(상승)' : '베어리시(하락)');
+  const fvgPosLabel = (f) => (
+    f.pricePosition === 'inside' ? '현재가가 FVG 안' : f.pricePosition === 'below' ? '현재가가 FVG 아래' : '현재가가 FVG 위'
+  );
+  const fvgRange = (f) => `${formatWon(f.low)} ~ ${formatWon(f.high)}`;
+  let fvgTone = 'slate';
+  let fvgText;
+  if (overlapFvg) {
+    fvgTone = 'gold';
+    fvgText = `✨ FVG(페어 밸류 갭) ${fvgRange(overlapFvg)} (${fvgDirLabel(overlapFvg)}) — ✓ 눌림목 구간과 겹침 — 더 좋은 자리`;
+  } else if (fvgs.length > 0) {
+    const top = fvgs[0];
+    fvgTone = top.direction === 'bullish' ? 'pink' : 'slate';
+    fvgText = `🟪 FVG(페어 밸류 갭): 미충족 ${fvgs.length}개 · ${fvgDirLabel(top)} ${fvgRange(top)} (${fvgPosLabel(top)})`;
+  } else {
+    fvgText = `FVG(페어 밸류 갭): 최근 ${ANALYSIS_BARS}봉 안에 미충족 FVG가 없어요`;
+  }
+
   return {
     price,
     tone,
@@ -186,6 +207,10 @@ export function buildBuyGuide(analysis, entryEval) {
     volume: {
       tone: volumeTone,
       text: volumeText,
+    },
+    fvg: {
+      tone: fvgTone,
+      text: fvgText,
     },
   };
 }

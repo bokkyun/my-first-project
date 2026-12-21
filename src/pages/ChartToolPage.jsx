@@ -88,6 +88,7 @@ const LEGEND_ITEMS = [
   { color: '#3b82f6', label: '추세 채널 (상단·중심·하단)' },
   { color: '#f59e0b', label: '매입 돌파 기준선 (구조 돌파)' },
   { color: '#a855f7', label: '매수 추천 구간 (돌파 후 진입 구간) · 관심 구간 (돌파 전)' },
+  { color: '#f472b6', label: 'FVG(페어 밸류 갭) 불리시(상승) · 금색 테두리 = 눌림목 구간과 겹침' },
   { color: '#22d3ee', label: '🚩 상승 깃발·삼각수렴 (상단 시안 · 하단 주황)' },
   { color: '#34d399', label: '피보나치 목표 (1.272~1.414)' },
   { color: '#f87171', label: '손절가 (추세 이탈)' },
@@ -97,6 +98,7 @@ const LEGEND_ITEMS = [
 const TP_LEGEND_ITEMS = [
   { color: '#3b82f6', label: '추세 채널' },
   { color: '#f59e0b', label: '매입 돌파 기준선 (구조 돌파)' },
+  { color: '#f472b6', label: 'FVG(페어 밸류 갭) 불리시(상승) · 금색 테두리 = 눌림목 구간과 겹침' },
   { color: '#22d3ee', label: '🚩 상승 깃발·삼각수렴' },
   { color: '#0d9488', label: '매수가 (진입 가격)' },
   { color: '#dc2626', label: '손절가' },
@@ -508,6 +510,7 @@ function ChartToolPage() {
 
   const trendMeta = TREND_META[analysis?.trend] || TREND_META.range;
   const rr = analysis?.riskReward || null;
+  const fvgs = useMemo(() => (Array.isArray(analysis?.fvgs) ? analysis.fvgs : []), [analysis]);
   const entryEval = useMemo(() => evaluateEntryLong(analysis), [analysis]);
   const activeTool = TOOLS.find((t) => t.key === tool) || TOOLS[0];
 
@@ -549,7 +552,7 @@ function ChartToolPage() {
             프라이스 액션 차트 분석
           </Typography>
           <Typography variant="caption" color="text.secondary">
-            추세 채널 · 매입 돌파 기준선 · 되돌림 매수 추천 구간 · 🚩 상승 깃발·삼각수렴 · 피보나치 목표가 · 🎯 1~3차 익절과 과거 승률을 자동으로 표시하고, 직접 그릴 수도 있어요.
+            추세 채널 · 매입 돌파 기준선 · 되돌림 매수 추천 구간 · FVG(페어 밸류 갭) · 🚩 상승 깃발·삼각수렴 · 피보나치 목표가 · 🎯 1~3차 익절과 과거 승률을 자동으로 표시하고, 직접 그릴 수도 있어요.
           </Typography>
         </Box>
 
@@ -1021,6 +1024,69 @@ function ChartToolPage() {
                       />
                     </Box>
                   ) : null}
+
+                  {/* FVG(페어 밸류 갭) — 최근 120봉 안 미충족 갭 목록 (최신순) */}
+                  <Box sx={{ p: 1.25, mb: 1.25, borderRadius: 2, bgcolor: '#fdf2f8', border: '1px solid #fbcfe8' }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 0.5, flexWrap: 'wrap' }}>
+                      <Typography variant="caption" fontWeight={800} color="#9d174d" sx={{ fontSize: '0.78rem' }}>
+                        🟪 FVG(페어 밸류 갭)
+                      </Typography>
+                      <Chip
+                        size="small"
+                        label={fvgs.length > 0 ? `미충족 ${fvgs.length}개` : '없음'}
+                        sx={{
+                          height: 22,
+                          fontWeight: 800,
+                          ...(fvgs.length > 0 ? { bgcolor: '#fbcfe8', color: '#9d174d' } : { bgcolor: '#f1f5f9', color: '#475569' }),
+                        }}
+                      />
+                    </Box>
+                    {fvgs.length === 0 ? (
+                      <Typography variant="caption" color="text.secondary" display="block" sx={{ lineHeight: 1.45 }}>
+                        최근 {ANALYSIS_BARS}봉 안에 아직 안 메운 FVG가 없어요.
+                      </Typography>
+                    ) : (
+                      fvgs.map((f, idx) => {
+                        const dirLabel = f.direction === 'bullish' ? '불리시(상승)' : '베어리시(하락)';
+                        const posLabel = f.pricePosition === 'inside'
+                          ? '현재가가 FVG 안'
+                          : f.pricePosition === 'below'
+                            ? '현재가가 FVG 아래'
+                            : '현재가가 FVG 위';
+                        const dateLabel = f.createdDate ? `${f.createdDate.slice(5).replace('-', '.')} 생성` : '생성';
+                        const range = `${formatWon(f.low)} ~ ${formatWon(f.high)}`;
+                        return (
+                          <Box
+                            key={`${f.direction}-${f.createdAtIndex}-${idx}`}
+                            sx={{
+                              py: 0.6,
+                              ...(idx > 0 ? { borderTop: '1px dashed #fbcfe8' } : {}),
+                              ...(f.overlapsEntry
+                                ? { mt: 0.5, px: 0.75, borderRadius: 1.5, bgcolor: '#fefce8', border: '1px solid #fde047' }
+                                : {}),
+                            }}
+                          >
+                            <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, alignItems: 'baseline' }}>
+                              <Typography variant="caption" sx={{ fontWeight: 800, color: f.direction === 'bullish' ? '#be185d' : '#475569', fontSize: '0.72rem' }}>
+                                {dirLabel} · {dateLabel}
+                              </Typography>
+                              <Typography variant="body2" sx={{ fontWeight: 800, color: f.overlapsEntry ? '#854d0e' : '#0f172a', fontSize: '0.8rem', wordBreak: 'keep-all' }}>
+                                {range}
+                              </Typography>
+                            </Box>
+                            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontSize: '0.7rem', lineHeight: 1.4 }}>
+                              {posLabel}{f.fillRatio > 0 && f.fillRatio < 1 ? ` · ${Math.round(f.fillRatio * 100)}% 메움(아직 유효)` : ''}
+                            </Typography>
+                            {f.overlapsEntry ? (
+                              <Typography variant="caption" sx={{ display: 'block', fontWeight: 800, color: '#854d0e', fontSize: '0.72rem', lineHeight: 1.4 }}>
+                                ✓ 눌림목 구간과 겹침 — 더 좋은 자리
+                              </Typography>
+                            ) : null}
+                          </Box>
+                        );
+                      })
+                    )}
+                  </Box>
 
                   {analysis.bos ? (
                     <StatRow

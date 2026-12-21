@@ -28,6 +28,13 @@ const COLORS = {
   bullFlagUpper: '#22d3ee',
   bullFlagLower: '#fb923c',
   bullFlagFill: 'rgba(34, 211, 238, 0.12)',
+  // FVG(페어 밸류 갭): 불리시 핑크 · 베어리시 회색 점선 · 눌림목 구간 겹침 금색
+  fvgBull: '#f472b6',
+  fvgBullFill: 'rgba(244, 114, 182, 0.13)',
+  fvgBear: '#94a3b8',
+  fvgBearFill: 'rgba(148, 163, 184, 0.08)',
+  fvgOverlap: '#fde047',
+  fvgOverlapFill: 'rgba(253, 224, 71, 0.17)',
   fib: {
     0: '#94a3b8',
     0.786: '#22d3ee',
@@ -200,7 +207,13 @@ function CandleChart({
       include(c.high);
     }
     if (showAuto && analysis) {
-      const { channel, bos, entry, fib, stop, bullFlag } = analysis;
+      const { channel, bos, entry, fib, stop, bullFlag, fvgs } = analysis;
+      if (Array.isArray(fvgs)) {
+        for (const f of fvgs) {
+          include(f.low);
+          include(f.high);
+        }
+      }
       if (bullFlag) {
         for (const pt of bullFlag.upperLine || []) include(pt.price);
         for (const pt of bullFlag.lowerLine || []) include(pt.price);
@@ -453,7 +466,32 @@ function CandleChart({
     // ── 자동 분석: 아래 레이어 (채널·피보나치·진입박스·Bull Flag) ──
     const tpActive = Boolean(showTp && tpPlan && tpPlan.ordered);
     if (showAuto && analysis) {
-      const { channel, fib, entry, bullFlag } = analysis;
+      const { channel, fib, entry, bullFlag, fvgs } = analysis;
+      // FVG 박스: 캔들·다른 구간 박스보다 아래 레이어에 반투명으로 깔고, 생성 봉부터 현재 봉(유효 구간)까지만 그린다
+      if (Array.isArray(fvgs) && fvgs.length > 0) {
+        for (const f of fvgs) {
+          const yHi = yAt(f.high);
+          const yLo = yAt(f.low);
+          const top = Math.min(yHi, yLo);
+          const h = Math.max(1, Math.abs(yLo - yHi));
+          if (top > priceBottom || top + h < priceTop) continue;
+          const xa = clamp(xAt(clamp(f.createdAtIndex, 0, count - 1)), plotLeft, plotRight);
+          const xb = clamp(xAt(clamp(f.endIndex, 0, count - 1)), plotLeft, plotRight);
+          const left = Math.min(xa, xb);
+          const width = Math.max(2, Math.abs(xb - xa));
+          const isOverlap = Boolean(f.overlapsEntry);
+          const isBull = f.direction === 'bullish';
+          ctx.save();
+          ctx.fillStyle = isOverlap ? COLORS.fvgOverlapFill : isBull ? COLORS.fvgBullFill : COLORS.fvgBearFill;
+          ctx.fillRect(left, top, width, h);
+          ctx.strokeStyle = isOverlap ? COLORS.fvgOverlap : isBull ? COLORS.fvgBull : COLORS.fvgBear;
+          ctx.globalAlpha = isOverlap ? 0.95 : isBull ? 0.8 : 0.65;
+          ctx.lineWidth = isOverlap ? 1.6 : 1;
+          if (!isBull && !isOverlap) ctx.setLineDash([4, 3]);
+          ctx.strokeRect(Math.round(left) + 0.5, Math.round(top) + 0.5, width, h);
+          ctx.restore();
+        }
+      }
       if (channel) {
         const x1 = clamp(xAt(Math.max(0, channel.startIndex)), plotLeft, plotRight);
         const x2 = clamp(xAt(rightEdgeIndex), plotLeft, plotRight);
@@ -937,6 +975,28 @@ function CandleChart({
           // 기존 이름표(BOS·ENTRY·SL·TP 등)와 겹치지 않는 자리에 그린다
           drawPillClear(xAt(hit.idx), clamp(y, plotTop + 9, priceBottom - 9), hit.label, hit.color, '#fff', 'center', `800 9px ${FONT_FAMILY}`);
         }
+      }
+    }
+
+    // ── FVG 라벨: 기존 이름표(BOS·매수가·손절가·피보나치·신호)와 겹치지 않는 자리에 그린다 ──
+    if (showAuto && analysis && Array.isArray(analysis.fvgs)) {
+      for (const f of analysis.fvgs) {
+        const xa = clamp(xAt(clamp(f.createdAtIndex, 0, count - 1)), plotLeft, plotRight);
+        const xb = clamp(xAt(clamp(f.endIndex, 0, count - 1)), plotLeft, plotRight);
+        const yHi = yAt(f.high);
+        const yLo = yAt(f.low);
+        const topY = Math.min(yHi, yLo);
+        const bottomY = Math.max(yHi, yLo);
+        if (bottomY < priceTop - 4 || topY > priceBottom + 4) continue;
+        const isOverlap = Boolean(f.overlapsEntry);
+        const isBull = f.direction === 'bullish';
+        const text = `FVG${isBull ? '' : '↓'} ${fmtPrice(f.low)}~${fmtPrice(f.high)}${isOverlap ? ' · 겹침' : ''}`;
+        const bg = isOverlap ? COLORS.fvgOverlap : isBull ? 'rgba(190, 24, 93, 0.92)' : 'rgba(71, 85, 105, 0.92)';
+        const fg = isOverlap ? '#422006' : '#fff';
+        // 갭 박스 안쪽 왼편(생성 봉 부근)에 둔다 — 박스 안은 비어 있는 가격 공백이라 캔들을 덜 가린다
+        const labelX = Math.min(xa + 2, Math.max(plotLeft + 2, xb - 4));
+        const labelY = clamp((topY + bottomY) / 2, plotTop + 9, priceBottom - 9);
+        drawPillClear(labelX, labelY, text, bg, fg, 'left', `800 9.5px ${FONT_FAMILY}`);
       }
     }
 
