@@ -172,7 +172,7 @@ export function buildBuyGuide(analysis, entryEval) {
   let fvgText;
   if (overlapFvg) {
     fvgTone = 'gold';
-    fvgText = `✨ FVG(페어 밸류 갭) ${fvgRange(overlapFvg)} (${fvgDirLabel(overlapFvg)}) — ✓ 눌림목 구간과 겹침 — 더 좋은 자리`;
+    fvgText = `✨ FVG(페어 밸류 갭) ${fvgDirLabel(overlapFvg)} ${fvgRange(overlapFvg)} — ✓ 눌림목 구간과 겹침 — 더 좋은 자리`;
   } else if (fvgs.length > 0) {
     const top = fvgs[0];
     fvgTone = top.direction === 'bullish' ? 'pink' : 'slate';
