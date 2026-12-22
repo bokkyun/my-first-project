@@ -165,7 +165,7 @@ function RiskRewardBox({ rr, entry, currency = 'KRW' }) {
         {zoneName} 중간값({formatPrice(rr.entry, currency)})에서 산다면 {formatRatio(rr.ratio1)} · 2차 익절 목표까지 {formatRatio(rr.ratio2)}
       </Typography>
       <Typography variant="caption" color="text.secondary" display="block">
-        손익비 = 틀렸을 때 잃는 돈 1원당 맞았을 때 버는 돈 (1주, 수수료·세금 제외)
+        {`손익비 = 틀렸을 때 잃는 돈 1${currency === 'USD' ? '달러' : '원'}당 맞았을 때 버는 돈 (1주, 수수료·세금 제외)`}
       </Typography>
     </Box>
   );

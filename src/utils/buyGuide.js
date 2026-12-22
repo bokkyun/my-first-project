@@ -148,8 +148,9 @@ export function buildBuyGuide(analysis, entryEval) {
       : ratio1 >= 1
         ? 'rrMid'
         : 'rrBad';
+  const unit = currency === 'USD' ? '달러' : '원';
   const rrSub = ratio1 != null
-    ? `1원 손실 위험 대비 ${ratio1.toFixed(2)}원 기대 수익`
+    ? `1${unit} 손실 위험 대비 ${ratio1.toFixed(2)}${unit} 기대 수익`
     : '손익비를 계산하지 못했어요';
 
   // ── 5. 돌파 거래량 조건 ──
