@@ -3,6 +3,7 @@ import { SAMPLE_CANDLES } from '../data/sampleCandles';
 import { supabase } from '../lib/supabase';
 import { toCandle } from './priceAction';
 import { fetchCryptoDailyCandles, isCryptoCode } from './cryptoData';
+import { fetchUsDailyCandles, isUsTicker } from './usStocks';
 
 export const DEFAULT_STOCK_CODE = '017960';
 
@@ -109,10 +110,12 @@ export async function fetchDailyCandles(code) {
 /**
  * 차트용 일봉 조회 (주식·코인 공용)
  * - 'KRW-SOL' 같은 업비트 원화 마켓 코드 → 업비트 일봉
+ * - 영문 티커(AAPL, BRK-B, US:AAPL) → 미국 주식 일봉(Yahoo Finance)
  * - 6자리 숫자 코드 → 국내 주식 일봉(네이버 금융)
  */
 export async function fetchChartCandles(code) {
   if (isCryptoCode(code)) return fetchCryptoDailyCandles(code);
+  if (isUsTicker(code)) return fetchUsDailyCandles(code);
   return fetchDailyCandles(code);
 }
 

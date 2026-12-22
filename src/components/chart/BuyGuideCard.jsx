@@ -1,6 +1,6 @@
 import { Box, Paper, Typography } from '@mui/material';
 import { buildBuyGuide } from '../../utils/buyGuide';
-import { buildViewGuide, formatWon } from '../../utils/priceAction';
+import { buildViewGuide, formatPrice, normalizeCurrency } from '../../utils/priceAction';
 
 /**
  * 한눈에 보는 매수 가이드 카드
@@ -98,6 +98,7 @@ function GuideBox({ label, value, sub, tone, tag }) {
 export default function BuyGuideCard({ stock, analysis, entryEval }) {
   const guide = buildBuyGuide(analysis, entryEval);
   if (!guide) return null;
+  const currency = normalizeCurrency(analysis?.currency);
 
   const tone = TONES[guide.tone] || TONES.watch;
 
@@ -117,7 +118,7 @@ export default function BuyGuideCard({ stock, analysis, entryEval }) {
           💡 한눈에 보는 매수 가이드
         </Typography>
         <Typography variant="caption" color="text.secondary" fontWeight={700}>
-          {stock?.name}{stock?.code ? ` (${stock.code})` : ''} · 현재가 {formatWon(guide.price)}
+          {stock?.name}{stock?.code ? ` (${stock.code})` : ''} · 현재가 {formatPrice(guide.price, currency)}
         </Typography>
       </Box>
 

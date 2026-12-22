@@ -355,13 +355,28 @@ function buildFib(candles, lowIndex, highIndex) {
   };
 }
 
+/** 통화 코드 정규화 ('USD' | 'KRW') */
+export function normalizeCurrency(currency) {
+  return String(currency || 'KRW').trim().toUpperCase() === 'USD' ? 'USD' : 'KRW';
+}
+
 /**
  * 가격 크기에 맞춘 표시 소수 자릿수
- * - 주식(1,000원 이상)은 기존처럼 정수, 100원대는 소수 1자리
- * - 도지코인(수십 원)·페페(0.00x원) 같은 저가 코인도 0원으로 뭉개지지 않게 자릿수를 늘린다
+ * - 국내 주식(1,000원 이상)은 정수, 100원대는 소수 1자리 · 도지코인(수십 원)·페페(0.00x원) 같은 저가 코인도 0원으로 뭉개지지 않게 자릿수를 늘린다
+ * - 미국주식(USD): $1 이상은 항상 소수 2자리($195.40), $1 미만은 더 상세히
  */
-export function priceDecimals(price) {
+export function priceDecimals(price, currency = 'KRW') {
   const abs = Math.abs(Number(price));
+  if (normalizeCurrency(currency) === 'USD') {
+    if (!Number.isFinite(abs)) return 2;
+    if (abs >= 1) return 2;
+    if (abs >= 0.1) return 3;
+    if (abs >= 0.01) return 4;
+    if (abs >= 0.001) return 5;
+    if (abs >= 0.0001) return 6;
+    if (abs >= 0.00001) return 7;
+    return 8;
+  }
   if (!Number.isFinite(abs)) return 0;
   if (abs >= 1000) return 0;
   if (abs >= 100) return 1;
@@ -374,8 +389,13 @@ export function priceDecimals(price) {
   return 8;
 }
 
-export function roundPrice(price) {
+export function roundPrice(price, currency = 'KRW') {
   if (!Number.isFinite(price)) return price;
+  if (normalizeCurrency(currency) === 'USD') {
+    // 미국주식은 KRX 호가단위(10원 등) 반올림을 쓰지 않는다 — 달러는 소수 2자리(저가주는 더 상세히)
+    const factor = 10 ** Math.max(2, priceDecimals(price, 'USD'));
+    return Math.round((price + Number.EPSILON) * factor) / factor;
+  }
   if (price >= 100000) return Math.round(price / 10) * 10;
   const factor = 10 ** priceDecimals(price);
   return Math.round(price * factor) / factor;
@@ -405,7 +425,7 @@ export const BULL_FLAG_PARAMS = {
  * 반환: { status, statusLabel, poleStartIdx, poleEndIdx, poleGainPct, upperLine, lowerLine, breakoutPrice, targetPrice }
  *   (목표가 = 돌파 기준선 + 깃대 상승폭)
  */
-export function detectBullFlag(candles) {
+export function detectBullFlag(candles, currency = 'KRW') {
   const P = BULL_FLAG_PARAMS;
   const list = (candles || []).filter(isValidCandle);
   const n = list.length;
@@ -539,15 +559,15 @@ export function detectBullFlag(candles) {
       poleEndIdx: poleEnd,
       poleGainPct: Math.round(gainPct * 10) / 10,
       upperLine: [
-        { idx: flagStart, price: roundPrice(upper.at(flagStart)) },
-        { idx: lastIdx, price: roundPrice(breakoutPriceRaw) },
+        { idx: flagStart, price: roundPrice(upper.at(flagStart), currency) },
+        { idx: lastIdx, price: roundPrice(breakoutPriceRaw, currency) },
       ],
       lowerLine: [
-        { idx: flagStart, price: roundPrice(lower.at(flagStart)) },
-        { idx: lastIdx, price: roundPrice(lower.at(lastIdx)) },
+        { idx: flagStart, price: roundPrice(lower.at(flagStart), currency) },
+        { idx: lastIdx, price: roundPrice(lower.at(lastIdx), currency) },
       ],
-      breakoutPrice: roundPrice(breakoutPriceRaw),
-      targetPrice: roundPrice(breakoutPriceRaw + poleHeight),
+      breakoutPrice: roundPrice(breakoutPriceRaw, currency),
+      targetPrice: roundPrice(breakoutPriceRaw + poleHeight, currency),
     };
   }
   return null;
@@ -645,17 +665,17 @@ export function detectFvg(candles, { lookback = FVG_LOOKBACK, entry = null } = {
  * 특정 가격에 샀을 때의 손익비.
  * state: 'ok' | 'belowStop'(이미 손절가 이하) | 'pastTarget'(이미 1차 목표 이상)
  */
-export function riskRewardAt(price, stop, target1, target2) {
+export function riskRewardAt(price, stop, target1, target2, currency = 'KRW') {
   if (![price, stop, target1, target2].every(Number.isFinite)) return null;
   const risk = price - stop;
   const reward1 = target1 - price;
   const reward2 = target2 - price;
   const state = risk <= 0 ? 'belowStop' : reward1 <= 0 ? 'pastTarget' : 'ok';
   return {
-    entry: roundPrice(price),
-    risk: roundPrice(risk),
-    reward1: roundPrice(reward1),
-    reward2: roundPrice(reward2),
+    entry: roundPrice(price, currency),
+    risk: roundPrice(risk, currency),
+    reward1: roundPrice(reward1, currency),
+    reward2: roundPrice(reward2, currency),
     ratio1: state === 'ok' ? reward1 / risk : null,
     ratio2: risk > 0 && reward2 > 0 ? reward2 / risk : null,
     state,
@@ -723,7 +743,8 @@ export function shiftAnalysis(analysis, offset) {
 /**
  * 전체 자동 분석
  */
-export function analyzePriceAction(candles) {
+export function analyzePriceAction(candles, { currency: rawCurrency = 'KRW' } = {}) {
+  const currency = normalizeCurrency(rawCurrency);
   const list = (candles || []).filter(isValidCandle);
   const n = list.length;
   if (n < 20) return null;
@@ -751,7 +772,7 @@ export function analyzePriceAction(candles) {
 
   const channel = buildChannel(list, pivots, trend);
   let bos = detectBos(list, pivots);
-  const bullFlag = detectBullFlag(list);
+  const bullFlag = detectBullFlag(list, currency);
 
   // ── 돌파 거래량 확인: 돌파가 완료되면 돌파 봉 거래량 ÷ 직전 20봉 평균 ──
   // 돌파 전(대기) 상태에서는 volumeCheck = null
@@ -859,28 +880,31 @@ export function analyzePriceAction(candles) {
   let stop = null;
   let riskReward = null;
   if (entry) {
-    stop = roundPrice(entry.low - lastAtr * 0.5);
+    stop = roundPrice(entry.low - lastAtr * 0.5, currency);
     if (fib) {
       const entryMid = (entry.low + entry.high) / 2;
       const risk = entryMid - stop;
       const reward1 = fib.target1 - entryMid;
       const reward2 = fib.target2 - entryMid;
+      const target1 = roundPrice(fib.target1, currency);
+      const target2 = roundPrice(fib.target2, currency);
       riskReward = {
-        entry: roundPrice(entryMid),
+        entry: roundPrice(entryMid, currency),
         stop,
-        risk: roundPrice(risk),
-        target1: roundPrice(fib.target1),
-        target2: roundPrice(fib.target2),
-        reward1: roundPrice(reward1),
-        reward2: roundPrice(reward2),
+        risk: roundPrice(risk, currency),
+        target1,
+        target2,
+        reward1: roundPrice(reward1, currency),
+        reward2: roundPrice(reward2, currency),
         ratio1: risk > 0 ? reward1 / risk : null,
         ratio2: risk > 0 ? reward2 / risk : null,
-        current: riskRewardAt(currentPrice, stop, roundPrice(fib.target1), roundPrice(fib.target2)),
+        current: riskRewardAt(currentPrice, stop, target1, target2, currency),
       };
     }
   }
 
   return {
+    currency,
     trend,
     trendLabel,
     pivots,
@@ -912,29 +936,56 @@ export const TP3_FIB_RATIO = 1.618;
  */
 export function buildTpPlan(analysis) {
   if (!analysis) return null;
+  const currency = normalizeCurrency(analysis.currency);
   const rr = analysis.riskReward || null;
   const fib = analysis.fib || null;
   const entry = Number.isFinite(rr?.entry)
     ? rr.entry
-    : (analysis.entry ? roundPrice((analysis.entry.low + analysis.entry.high) / 2) : null);
+    : (analysis.entry ? roundPrice((analysis.entry.low + analysis.entry.high) / 2, currency) : null);
   const sl = Number.isFinite(analysis.stop) ? analysis.stop : null;
   const tp1 = Number.isFinite(rr?.target1) ? rr.target1 : null;
   const tp2 = Number.isFinite(rr?.target2) ? rr.target2 : null;
-  const tp3 = fib ? roundPrice(fib.low + TP3_FIB_RATIO * (fib.high - fib.low)) : null;
+  const tp3 = fib ? roundPrice(fib.low + TP3_FIB_RATIO * (fib.high - fib.low), currency) : null;
   if (![entry, sl, tp1, tp2, tp3].every(Number.isFinite)) return null;
   const ordered = entry > sl && tp1 > entry && tp2 > tp1 && tp3 > tp2;
   return { entry, sl, tp1, tp2, tp3, ordered };
 }
 
-/** '원' 없이 가격 숫자만 (예: 83,500 / 69.2 / 0.00563) */
-export function formatPriceNumber(value) {
+/** '원'·'$' 없이 가격 숫자만 (KRW 83,500 / 69.2 · USD 195.40) */
+export function formatPriceNumber(value, currency = 'KRW') {
   if (!Number.isFinite(value)) return '-';
+  if (normalizeCurrency(currency) === 'USD') {
+    const abs = Math.abs(value);
+    const max = priceDecimals(value, 'USD');
+    const min = abs >= 1 ? 2 : max;
+    return Number(value).toLocaleString('en-US', { minimumFractionDigits: min, maximumFractionDigits: max });
+  }
   return Number(value).toLocaleString('ko-KR', { maximumFractionDigits: priceDecimals(value) });
 }
 
-export function formatWon(value) {
+/** 달러 표시 (예: $195.40 · -$1.20 · $0.512) */
+export function formatUsd(value) {
   if (!Number.isFinite(value)) return '-';
-  return `${formatPriceNumber(value)}원`;
+  const sign = value < 0 ? '-' : '';
+  return `${sign}$${formatPriceNumber(Math.abs(value), 'USD')}`;
+}
+
+/** 통화에 맞는 가격 표시 (KRW: 195,400원 · USD: $195.40) */
+export function formatPrice(value, currency = 'KRW') {
+  if (!Number.isFinite(value)) return '-';
+  if (normalizeCurrency(currency) === 'USD') return formatUsd(value);
+  return `${formatPriceNumber(value, 'KRW')}원`;
+}
+
+/** 부호를 붙인 가격 (예: +1,200원 · -$1.20 · +$2.35) */
+export function formatSignedPrice(value, currency = 'KRW') {
+  if (!Number.isFinite(value)) return '-';
+  const sign = value > 0 ? '+' : value < 0 ? '-' : '';
+  return `${sign}${formatPrice(Math.abs(value), currency)}`;
+}
+
+export function formatWon(value) {
+  return formatPrice(value, 'KRW');
 }
 
 /** 거래량 배수 표시: 소수 둘째 자리까지 반올림하고 끝의 0은 뺀다 (1.49 / 1.8 / 0.6) */

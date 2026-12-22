@@ -37,10 +37,12 @@ import {
   buildTpPlan,
   buildViewGuide,
   evaluateEntryLong,
+  formatPrice,
   formatPriceNumber,
   formatRatio,
+  formatSignedPrice,
+  formatUsd,
   formatVolumeRatio,
-  formatWon,
   shiftAnalysis,
 } from '../utils/priceAction';
 import { runWinRateBacktest } from '../utils/backtestWinRate';
@@ -60,6 +62,14 @@ import {
   isCryptoCode,
   searchCryptoMarkets,
 } from '../utils/cryptoData';
+import {
+  DEFAULT_US_CODE,
+  FEATURED_US_STOCKS,
+  getUsStockMeta,
+  isUsTicker,
+  normalizeUsTicker,
+  searchUsStocks,
+} from '../utils/usStocks';
 
 const PERIODS = [
   { value: 60, label: '60봉' },
@@ -108,12 +118,6 @@ const TP_LEGEND_ITEMS = [
   { color: '#16a34a', label: '▲ 매수 시그널 · 도달 배지(1~3차 익절·손절)' },
 ];
 
-/** 부호를 붙인 금액 (예: +748원, -1,647원) */
-function formatSignedWon(value) {
-  if (!Number.isFinite(value)) return '-';
-  return `${value > 0 ? '+' : ''}${formatWon(value)}`;
-}
-
 /** 거래량 표기 (예: 1.2억 / 3,456만 / 12,345) */
 function formatVolume(value) {
   if (!Number.isFinite(value)) return '-';
@@ -129,7 +133,7 @@ const RR_TONES = {
 };
 
 /** 지금 가격에 샀을 때의 손익비를 크게, 계획 구간에서 샀을 때를 작게 보여준다 */
-function RiskRewardBox({ rr, entry }) {
+function RiskRewardBox({ rr, entry, currency = 'KRW' }) {
   const now = rr.current;
   const ok = now?.state === 'ok';
   const tone = RR_TONES[ok && now.ratio1 >= 1.5 ? 'good' : ok && now.ratio1 >= 1 ? 'mid' : 'bad'];
@@ -137,13 +141,13 @@ function RiskRewardBox({ rr, entry }) {
   return (
     <Box sx={{ p: 1.25, mt: 1, borderRadius: 2, bgcolor: tone.bg, border: `1px solid ${tone.border}` }}>
       <Typography variant="caption" color={tone.text} fontWeight={800} display="block">
-        지금 가격({formatWon(now?.entry)}) 기준 손익비
+        지금 가격({formatPrice(now?.entry, currency)}) 기준 손익비
       </Typography>
       {ok ? (
         <>
           <Typography variant="h6" fontWeight={800} color={tone.text}>{formatRatio(now.ratio1)}</Typography>
           <Typography variant="body2" fontWeight={700} color={tone.text}>
-            틀리면 -{formatWon(now.risk)} / 맞으면 +{formatWon(now.reward1)}
+            틀리면 -{formatPrice(now.risk, currency)} / 맞으면 +{formatPrice(now.reward1, currency)}
           </Typography>
           {now.ratio1 < 1 ? (
             <Typography variant="caption" color={tone.text} display="block">벌 수 있는 돈보다 잃을 수 있는 돈이 더 큽니다.</Typography>
@@ -158,7 +162,7 @@ function RiskRewardBox({ rr, entry }) {
       )}
       <Divider sx={{ my: 0.75 }} />
       <Typography variant="caption" color="text.secondary" display="block">
-        {zoneName} 중간값({formatWon(rr.entry)})에서 산다면 {formatRatio(rr.ratio1)} · 2차 익절 목표까지 {formatRatio(rr.ratio2)}
+        {zoneName} 중간값({formatPrice(rr.entry, currency)})에서 산다면 {formatRatio(rr.ratio1)} · 2차 익절 목표까지 {formatRatio(rr.ratio2)}
       </Typography>
       <Typography variant="caption" color="text.secondary" display="block">
         손익비 = 틀렸을 때 잃는 돈 1원당 맞았을 때 버는 돈 (1주, 수수료·세금 제외)
@@ -199,21 +203,25 @@ function ChartToolPage() {
     if (isCryptoCode(raw)) {
       return { mode: 'crypto', stock: getCryptoMeta(raw) };
     }
-    // 주소에 티커만 들어온 경우(?code=SOL)도 코인 모드로 열어 준다
-    if (/^[A-Za-z][A-Za-z0-9]{1,15}$/.test(raw)) {
-      return { mode: 'crypto', stock: getCryptoMeta(`KRW-${raw.toUpperCase()}`) };
+    // 영문 티커(AAPL, BRK-B, US:AAPL) → 🇺🇸 미국주식 모드
+    if (isUsTicker(raw)) {
+      return { mode: 'us', stock: getUsStockMeta(raw) };
     }
     const code = raw || DEFAULT_STOCK_CODE;
     const meta = getStockMeta(code);
     return { mode: 'stock', stock: meta.code ? meta : getStockMeta(DEFAULT_STOCK_CODE) };
   }, [searchParams]);
 
-  const [mode, setMode] = useState(initial.mode); // 'stock' | 'crypto'
+  const [mode, setMode] = useState(initial.mode); // 'stock' | 'crypto' | 'us'
   const [stock, setStock] = useState(initial.stock);
   const [cryptoMarkets, setCryptoMarkets] = useState(null);
-  // 탭을 오갈 때 마지막으로 보던 주식·코인을 기억
+  // 통화: 미국주식은 달러(USD), 국내주식·코인은 원(KRW)
+  const currency = mode === 'us' ? 'USD' : 'KRW';
+  const fmtMoney = (v) => formatPrice(v, currency);
+  // 탭을 오갈 때 마지막으로 보던 주식·코인·미국주식을 기억
   const lastStockRef = useRef(initial.mode === 'stock' ? initial.stock : getStockMeta(DEFAULT_STOCK_CODE));
   const lastCoinRef = useRef(initial.mode === 'crypto' ? initial.stock : getCryptoMeta(DEFAULT_CRYPTO_CODE));
+  const lastUsRef = useRef(initial.mode === 'us' ? initial.stock : getUsStockMeta(DEFAULT_US_CODE));
   const [query, setQuery] = useState('');
   const [period, setPeriod] = useState(120);
   const [tool, setTool] = useState('select');
@@ -287,7 +295,8 @@ function ChartToolPage() {
     return codes;
   }, [signalInfo]);
   const cryptoChipCodes = useMemo(() => FEATURED_COINS.map((c) => c.code), []);
-  const chipCodes = mode === 'crypto' ? cryptoChipCodes : stockChipCodes;
+  const usChipCodes = useMemo(() => FEATURED_US_STOCKS.map((s) => s.code), []);
+  const chipCodes = mode === 'crypto' ? cryptoChipCodes : mode === 'us' ? usChipCodes : stockChipCodes;
 
   // 백그라운드에서 /api/chart 를 병렬 호출해 현재가가 Entry Long 박스 안인지 판별 → 🎯 배지/필터 갱신
   useEffect(() => {
@@ -302,7 +311,7 @@ function ChartToolPage() {
       try {
         const res = await fetchChartCandles(code);
         const candles = (res?.candles || []).slice(-ANALYSIS_BARS);
-        const analysis = candles.length >= 20 ? analyzePriceAction(candles) : null;
+        const analysis = candles.length >= 20 ? analyzePriceAction(candles, { currency }) : null;
         ev = { ...evaluateEntryLong(analysis), bullFlag: analysis?.bullFlag || null };
       } catch {
         /* 개별 종목 실패는 배지 없음으로 두고 계속 */
@@ -324,7 +333,7 @@ function ChartToolPage() {
     return () => {
       active = false;
     };
-  }, [chipCodes, mode]);
+  }, [chipCodes, mode, currency]);
 
   // 종목 변경 → 일봉 다시 불러오기 (불러오는 중 여부는 loadState.code 와 stock.code 비교로 판단)
   useEffect(() => {
@@ -371,9 +380,9 @@ function ChartToolPage() {
     const candles = (data?.candles || []).slice(-ANALYSIS_BARS);
     // analysisNonce 는 '자동 분석 다시 적용' 시 재계산을 트리거
     return candles.length > 0 && analysisNonce >= 0
-      ? { result: analyzePriceAction(candles), bars: candles.length }
+      ? { result: analyzePriceAction(candles, { currency }), bars: candles.length }
       : null;
-  }, [data, analysisNonce]);
+  }, [data, analysisNonce, currency]);
 
   const analysis = useMemo(
     () => (baseAnalysis ? shiftAnalysis(baseAnalysis.result, visibleCandles.length - baseAnalysis.bars) : null),
@@ -385,8 +394,8 @@ function ChartToolPage() {
 
   // 과거 일봉 캔들 기반 승률 백테스트 (조회된 일봉 전체 · 실제 캔들만 사용)
   const backtest = useMemo(
-    () => (data?.candles?.length ? runWinRateBacktest(data.candles) : null),
-    [data],
+    () => (data?.candles?.length ? runWinRateBacktest(data.candles, { currency }) : null),
+    [data, currency],
   );
 
   // 화면에 보이는 봉 기준으로 옮긴 과거 시그널 (BUY 화살표·도달 배지용)
@@ -409,7 +418,9 @@ function ChartToolPage() {
   const searchResults = useMemo(
     () => (mode === 'crypto'
       ? searchCryptoMarkets(query, 10, cryptoMarkets)
-      : searchKrStocks(query, 10)),
+      : mode === 'us'
+        ? searchUsStocks(query, 10)
+        : searchKrStocks(query, 10)),
     [mode, query, cryptoMarkets],
   );
 
@@ -421,6 +432,12 @@ function ChartToolPage() {
       if (!meta) return;
       lastCoinRef.current = meta;
       setMode('crypto');
+      setStock(meta);
+    } else if (isUsTicker(nextCode)) {
+      const meta = getUsStockMeta(nextCode);
+      if (!meta) return;
+      lastUsRef.current = meta;
+      setMode('us');
       setStock(meta);
     } else {
       const meta = getStockMeta(nextCode);
@@ -438,6 +455,8 @@ function ChartToolPage() {
     if (!nextMode || nextMode === mode) return;
     if (nextMode === 'crypto') {
       setStock(lastCoinRef.current);
+    } else if (nextMode === 'us') {
+      setStock(lastUsRef.current);
     } else {
       setStock(lastStockRef.current);
     }
@@ -477,6 +496,9 @@ function ChartToolPage() {
   const quickChips = useMemo(() => {
     if (mode === 'crypto') {
       return FEATURED_COINS.map((c) => ({ ...c, featured: true, entry: entryMap[c.code] || null }));
+    }
+    if (mode === 'us') {
+      return FEATURED_US_STOCKS.map((s) => ({ ...s, featured: true, entry: entryMap[s.code] || null }));
     }
     const list = FEATURED_STOCKS.map((s) => ({ ...s, featured: true }));
     for (const s of signalInfo.stocks || []) {
@@ -589,11 +611,14 @@ function ChartToolPage() {
             >
               <ToggleButton value="stock">📈 국내 주식</ToggleButton>
               <ToggleButton value="crypto">🪙 코인 (업비트)</ToggleButton>
+              <ToggleButton value="us">🇺🇸 미국주식</ToggleButton>
             </ToggleButtonGroup>
             <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700, wordBreak: 'keep-all' }}>
               {mode === 'crypto'
                 ? '업비트 원화(KRW) 마켓 전체 · 일봉 최대 400봉 · 5분 캐시'
-                : '네이버 금융 일봉 · KOSPI·KOSDAQ'}
+                : mode === 'us'
+                  ? '야후 파이낸스 일봉 · S&P500·나스닥100 518종목 · 2년 치'
+                  : '네이버 금융 일봉 · KOSPI·KOSDAQ'}
             </Typography>
           </Box>
 
@@ -616,8 +641,13 @@ function ChartToolPage() {
                     return;
                   }
                   if (typeof value === 'string' && value.trim()) {
-                    if (mode === 'crypto') {
-                      if (searchResults.length > 0) selectStock(searchResults[0]);
+                    if (mode === 'crypto' || mode === 'us') {
+                      if (searchResults.length > 0) {
+                        selectStock(searchResults[0]);
+                      } else if (mode === 'us') {
+                        const ticker = normalizeUsTicker(value);
+                        if (ticker) selectStock(getUsStockMeta(ticker));
+                      }
                       return;
                     }
                     const digits = value.replace(/[^0-9]/g, '');
@@ -630,7 +660,9 @@ function ChartToolPage() {
                 }}
                 noOptionsText={mode === 'crypto'
                   ? '검색 결과가 없습니다. 코인명이나 티커(예: 솔라나, SOL)를 입력해 보세요.'
-                  : '검색 결과가 없습니다. 종목명이나 6자리 종목코드를 입력해 보세요.'}
+                  : mode === 'us'
+                    ? '검색 결과가 없습니다. 티커(예: AAPL)나 회사명(예: Apple, Eli Lilly)을 입력해 보세요.'
+                    : '검색 결과가 없습니다. 종목명이나 6자리 종목코드를 입력해 보세요.'}
                 renderOption={(props, option) => {
                   const { key, ...rest } = props;
                   return (
@@ -645,7 +677,9 @@ function ChartToolPage() {
                     {...params}
                     placeholder={mode === 'crypto'
                       ? '코인명·티커 검색 (예: 솔라나, SOL, KRW-SOL)'
-                      : '종목명·종목코드 검색 (예: 삼성전자, 005930)'}
+                      : mode === 'us'
+                        ? '미국 티커·회사명 검색 (예: AAPL, Apple, Eli Lilly)'
+                        : '종목명·종목코드 검색 (예: 삼성전자, 005930)'}
                     size="small"
                     InputProps={{
                       ...params.InputProps,
@@ -721,6 +755,11 @@ function ChartToolPage() {
                   업비트 원화(KRW) 마켓 전체 · 🎯 = 돌파 후 매수 추천 구간 안 · 👀 = 돌파 전 관심 구간 안 · 🚩 = 상승 깃발·삼각수렴 패턴
                   {entryProgressing ? ` (확인 중 ${entryProgress.done}/${entryProgress.total})` : ''}
                 </Typography>
+              ) : mode === 'us' ? (
+                <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.25 }}>
+                  미국주식 S&P500·나스닥100 518종목 · $ 달러 표시 · 🎯 = 돌파 후 매수 추천 구간 안 · 👀 = 돌파 전 관심 구간 안 · 🚩 = 상승 깃발·삼각수렴 패턴
+                  {entryProgressing ? ` (확인 중 ${entryProgress.done}/${entryProgress.total})` : ''}
+                </Typography>
               ) : signalDateLabel ? (
                 <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.25 }}>
                   숫자는 {signalDateLabel} KIS 매수 시그널 개수 · 🎯 = 돌파 후 매수 추천 구간 안 · 👀 = 돌파 전 관심 구간 안 · 🚩 = 상승 깃발·삼각수렴 패턴
@@ -749,10 +788,10 @@ function ChartToolPage() {
                   {lastCandle ? (
                     <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 0.75, flexWrap: 'wrap' }}>
                       <Typography variant="h5" fontWeight={800} sx={{ color: priceColor, fontSize: { xs: '1.25rem', md: '1.45rem' } }}>
-                        {formatWon(lastCandle.close)}
+                        {fmtMoney(lastCandle.close)}
                       </Typography>
                       <Typography variant="body2" fontWeight={700} sx={{ color: priceColor }}>
-                        {isUp ? '+' : ''}{formatWon(changeAmount)} ({isUp ? '+' : ''}{changePct.toFixed(2)}%)
+                        {isUp ? '+' : ''}{fmtMoney(changeAmount)} ({isUp ? '+' : ''}{changePct.toFixed(2)}%)
                       </Typography>
                     </Box>
                   ) : null}
@@ -797,6 +836,7 @@ function ChartToolPage() {
                   drawings={drawings}
                   onAddDrawing={handleAddDrawing}
                   height={isMobile ? 400 : 500}
+                  currency={currency}
                 />
               )}
 
@@ -973,10 +1013,10 @@ function ChartToolPage() {
                     <Typography variant="caption" color="text.secondary" fontWeight={700}>현재가 (최근 종가)</Typography>
                     <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 0.75, flexWrap: 'wrap' }}>
                       <Typography variant="h5" fontWeight={800} sx={{ color: priceColor }}>
-                        {formatWon(analysis.currentPrice)}
+                        {fmtMoney(analysis.currentPrice)}
                       </Typography>
                       <Typography variant="body2" fontWeight={700} sx={{ color: priceColor }}>
-                        {isUp ? '+' : ''}{formatWon(changeAmount)} ({isUp ? '+' : ''}{changePct.toFixed(2)}%)
+                        {isUp ? '+' : ''}{fmtMoney(changeAmount)} ({isUp ? '+' : ''}{changePct.toFixed(2)}%)
                       </Typography>
                     </Box>
                     <Typography variant="caption" color="text.secondary">{analysis.lastDate} 종가</Typography>
@@ -1010,7 +1050,7 @@ function ChartToolPage() {
                       />
                       <StatRow
                         label="상단 돌파 기준선"
-                        value={formatWon(analysis.bullFlag.breakoutPrice)}
+                        value={fmtMoney(analysis.bullFlag.breakoutPrice)}
                         sub={analysis.bullFlag.status === 'breakout'
                           ? '최근 종가가 수렴 상단선을 돌파'
                           : '종가가 이 선 위로 마감하면 돌파'}
@@ -1018,7 +1058,7 @@ function ChartToolPage() {
                       />
                       <StatRow
                         label="패턴 목표가"
-                        value={formatWon(analysis.bullFlag.targetPrice)}
+                        value={fmtMoney(analysis.bullFlag.targetPrice)}
                         sub="돌파 기준선 + 깃대 상승폭"
                         color="#059669"
                       />
@@ -1054,7 +1094,7 @@ function ChartToolPage() {
                             ? '현재가가 FVG 아래'
                             : '현재가가 FVG 위';
                         const dateLabel = f.createdDate ? `${f.createdDate.slice(5).replace('-', '.')} 생성` : '생성';
-                        const range = `${formatWon(f.low)} ~ ${formatWon(f.high)}`;
+                        const range = `${fmtMoney(f.low)} ~ ${fmtMoney(f.high)}`;
                         return (
                           <Box
                             key={`${f.direction}-${f.createdAtIndex}-${idx}`}
@@ -1091,8 +1131,8 @@ function ChartToolPage() {
                   {analysis.bos ? (
                     <StatRow
                       label="매입 돌파 기준선"
-                      value={formatWon(analysis.bos.level)}
-                      sub={analysis.bos.broken ? '종가로 돌파 완료 — 지지 여부 확인 구간' : `돌파 대기 — 종가가 ${formatWon(analysis.bos.level)} 위로 마감하면 돌파 완료`}
+                      value={fmtMoney(analysis.bos.level)}
+                      sub={analysis.bos.broken ? '종가로 돌파 완료 — 지지 여부 확인 구간' : `돌파 대기 — 종가가 ${fmtMoney(analysis.bos.level)} 위로 마감하면 돌파 완료`}
                       color="#b45309"
                     />
                   ) : null}
@@ -1113,7 +1153,7 @@ function ChartToolPage() {
                   {analysis.entry ? (
                     <StatRow
                       label={analysis.entry.confirmed ? '매수 추천 구간' : '관심 구간 (돌파 전)'}
-                      value={`${formatWon(analysis.entry.low)} ~ ${formatWon(analysis.entry.high)}`}
+                      value={`${fmtMoney(analysis.entry.low)} ~ ${fmtMoney(analysis.entry.high)}`}
                       sub={analysis.entry.confirmed
                         ? (entryEval.inEntryZone ? '🎯 돌파 확인 · 현재가가 구간 안' : '돌파 확인 · 현재가는 구간 밖')
                         : `아직 돌파 전이라 진입 신호가 아닙니다 · 현재가는 구간 ${entryEval.inWatchZone ? '안' : '밖'}`}
@@ -1123,7 +1163,7 @@ function ChartToolPage() {
                   {Number.isFinite(analysis.stop) ? (
                     <StatRow
                       label="손절가 (추세 이탈)"
-                      value={formatWon(analysis.stop)}
+                      value={fmtMoney(analysis.stop)}
                       sub="진입 저점 − 평균 변동폭×0.5 버퍼"
                       color="#dc2626"
                     />
@@ -1132,25 +1172,25 @@ function ChartToolPage() {
                     <>
                       <StatRow
                         label="1차 익절 목표 (1.272)"
-                        value={formatWon(rr.target1)}
-                        sub={`현재가 대비 ${formatSignedWon(rr.current?.reward1)}`}
+                        value={fmtMoney(rr.target1)}
+                        sub={`현재가 대비 ${formatSignedPrice(rr.current?.reward1, currency)}`}
                         color="#059669"
                       />
                       <StatRow
                         label="2차 익절 목표 (1.414)"
-                        value={formatWon(rr.target2)}
-                        sub={`현재가 대비 ${formatSignedWon(rr.current?.reward2)}`}
+                        value={fmtMoney(rr.target2)}
+                        sub={`현재가 대비 ${formatSignedPrice(rr.current?.reward2, currency)}`}
                         color="#059669"
                       />
                       {Number.isFinite(tpPlan?.tp3) ? (
                         <StatRow
                           label="3차 익절 목표 (1.618)"
-                          value={formatWon(tpPlan.tp3)}
+                          value={fmtMoney(tpPlan.tp3)}
                           sub="3단계 익절 마지막 목표 · 피보나치 1.618 확장"
                           color="#7e22ce"
                         />
                       ) : null}
-                      <RiskRewardBox rr={rr} entry={analysis.entry} />
+                      <RiskRewardBox rr={rr} entry={analysis.entry} currency={currency} />
                     </>
                   ) : null}
 
@@ -1167,7 +1207,7 @@ function ChartToolPage() {
                               {lv.ratio}
                             </Typography>
                             <Typography variant="caption" sx={{ display: 'block', fontWeight: 700, color: lv.isTarget ? '#047857' : '#0f172a', fontSize: '0.68rem', wordBreak: 'break-all' }}>
-                              {formatPriceNumber(lv.price)}
+                              {currency === 'USD' ? formatUsd(lv.price) : formatPriceNumber(lv.price)}
                             </Typography>
                           </Box>
                         ))}

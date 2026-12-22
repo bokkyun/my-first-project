@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FIB_TARGET_FROM, FIB_TARGET_TO, formatVolumeRatio, priceDecimals } from '../../utils/priceAction';
+import {
+  FIB_TARGET_FROM,
+  FIB_TARGET_TO,
+  formatPriceNumber,
+  formatUsd,
+  formatVolumeRatio,
+  normalizeCurrency,
+} from '../../utils/priceAction';
 import { boxesOverlap, pickColumnRight, stackLabels } from '../../utils/chartLabels';
 
 /**
@@ -64,9 +71,10 @@ function clamp(v, lo, hi) {
   return Math.min(hi, Math.max(lo, v));
 }
 
-function fmtPrice(v) {
+function fmtPrice(v, currency = 'KRW') {
   if (!Number.isFinite(v)) return '-';
-  return Number(v).toLocaleString('ko-KR', { maximumFractionDigits: priceDecimals(v) });
+  if (normalizeCurrency(currency) === 'USD') return formatUsd(v);
+  return formatPriceNumber(v, 'KRW');
 }
 
 function fmtVolume(v) {
@@ -148,6 +156,7 @@ function CandleChart({
   drawings = [],
   onAddDrawing,
   height = 460,
+  currency = 'KRW',
 }) {
   const wrapRef = useRef(null);
   const canvasRef = useRef(null);
@@ -160,6 +169,8 @@ function CandleChart({
   const [draftPoints, setDraftPoints] = useState([]);
 
   const count = candles.length;
+  const priceCurrency = normalizeCurrency(currency);
+  const fp = (v) => fmtPrice(v, priceCurrency);
 
   // 컨테이너 크기 추적
   useEffect(() => {
@@ -282,7 +293,7 @@ function CandleChart({
 
     // 100만원이 넘는 종목도 가격이 잘리지 않게 축 폭을 글자에 맞춘다
     ctx.font = `700 10px ${FONT_FAMILY}`;
-    const axisW = Math.max(W < 420 ? 50 : 58, Math.ceil(ctx.measureText(fmtPrice(priceRange.max)).width) + 14);
+    const axisW = Math.max(W < 420 ? 50 : 58, Math.ceil(ctx.measureText(fp(priceRange.max)).width) + 14);
     const plotLeft = 8;
     const plotRight = W - axisW;
     const plotTop = 28;
@@ -327,7 +338,7 @@ function CandleChart({
       if (Math.abs(y - lastPriceY) < 14) continue; // 현재가 배지와 겹치는 눈금 숫자는 생략
       ctx.fillStyle = COLORS.text;
       ctx.textAlign = 'left';
-      ctx.fillText(fmtPrice(p), plotRight + 5, y);
+      ctx.fillText(fp(p), plotRight + 5, y);
     }
     // 세로 날짜 그리드
     const dateEvery = Math.max(1, Math.ceil(count / (W < 420 ? 4 : 6)));
@@ -781,7 +792,7 @@ function CandleChart({
           const name = level.ratio === FIB_TARGET_FROM ? '1차 익절 목표 ' : level.ratio === FIB_TARGET_TO ? '2차 익절 목표 ' : `${fmtRatioLabel(level.ratio)} · `;
           labelItems.push({
             price: level.price,
-            text: `${name}${fmtPrice(level.price)}`,
+            text: `${name}${fp(level.price)}`,
             color: COLORS.fib[level.ratio] || COLORS.text,
             priority: level.isTarget ? 3 : 1,
           });
@@ -813,7 +824,7 @@ function CandleChart({
             : '';
           labelItems.push({
             price: bos.level,
-            text: `${bos.broken ? '돌파 완료' : '돌파 시 매입검토'} ${fmtPrice(bos.level)}${volSuffix}`,
+            text: `${bos.broken ? '돌파 완료' : '돌파 시 매입검토'} ${fp(bos.level)}${volSuffix}`,
             color: COLORS.bos,
             bg: COLORS.bos,
             fg: '#1f2937',
@@ -828,7 +839,7 @@ function CandleChart({
           drawHLine(lineFrom, tpPlan.entry, TP_COLORS.entry, { dash: [3, 3], width: 1.2 });
           labelItems.push({
             price: tpPlan.entry,
-            text: `매수가 ${fmtPrice(tpPlan.entry)}`,
+            text: `매수가 ${fp(tpPlan.entry)}`,
             color: TP_COLORS.entry,
             bg: TP_COLORS.entry,
             fg: '#fff',
@@ -839,7 +850,7 @@ function CandleChart({
           drawHLine(lineFrom, tpPlan.sl, TP_COLORS.sl, { dash: [4, 4], width: 1.2 });
           labelItems.push({
             price: tpPlan.sl,
-            text: `손절가 ${fmtPrice(tpPlan.sl)}`,
+            text: `손절가 ${fp(tpPlan.sl)}`,
             color: TP_COLORS.sl,
             bg: TP_COLORS.sl,
             fg: '#fff',
@@ -854,7 +865,7 @@ function CandleChart({
           if (!Number.isFinite(price)) continue;
           labelItems.push({
             price,
-            text: `${label} ${fmtPrice(price)}`,
+            text: `${label} ${fp(price)}`,
             color,
             bg: color,
             fg: '#fff',
@@ -876,7 +887,7 @@ function CandleChart({
           drawHLine(entry ? Math.max(0, entry.startIndex) : count - 1, stop, COLORS.stop, { dash: [4, 4], width: 1.2 });
           labelItems.push({
             price: stop,
-            text: `손절가 ${fmtPrice(stop)}`,
+            text: `손절가 ${fp(stop)}`,
             color: COLORS.stop,
             bg: COLORS.stop,
             fg: '#450a0a',
@@ -990,7 +1001,7 @@ function CandleChart({
         if (bottomY < priceTop - 4 || topY > priceBottom + 4) continue;
         const isOverlap = Boolean(f.overlapsEntry);
         const isBull = f.direction === 'bullish';
-        const text = `FVG${isBull ? '' : '↓'} ${fmtPrice(f.low)}~${fmtPrice(f.high)}${isOverlap ? ' · 겹침' : ''}`;
+        const text = `FVG${isBull ? '' : '↓'} ${fp(f.low)}~${fp(f.high)}${isOverlap ? ' · 겹침' : ''}`;
         const bg = isOverlap ? COLORS.fvgOverlap : isBull ? 'rgba(190, 24, 93, 0.92)' : 'rgba(71, 85, 105, 0.92)';
         const fg = isOverlap ? '#422006' : '#fff';
         // 갭 박스 안쪽 왼편(생성 봉 부근)에 둔다 — 박스 안은 비어 있는 가격 공백이라 캔들을 덜 가린다
@@ -1017,7 +1028,7 @@ function CandleChart({
           const x1 = clamp(xAt(Math.min(d.p1.i, d.p2.i)), plotLeft, plotRight);
           drawLabelColumn([0, 0.786, 1, FIB_TARGET_FROM, FIB_TARGET_TO].map((ratio) => ({
             price: fibPrice(low, high, ratio),
-            text: `${ratio} · ${fmtPrice(fibPrice(low, high, ratio))}`,
+            text: `${ratio} · ${fp(fibPrice(low, high, ratio))}`,
             color: COLORS.fib[ratio],
             priority: ratio >= FIB_TARGET_FROM ? 2 : 1,
           })), x1);
@@ -1031,7 +1042,7 @@ function CandleChart({
         const low = Math.min(draftPoints[0].price, hover.price);
         const high = Math.max(draftPoints[0].price, hover.price);
         if (high > low) {
-          drawPill(plotLeft + 4, plotTop + 12, `피보나치 0 ~ 1.414 (${fmtPrice(low)} → ${fmtPrice(high)})`, 'rgba(15, 23, 42, 0.9)', '#e2e8f0', 'left', `700 10px ${FONT_FAMILY}`);
+          drawPill(plotLeft + 4, plotTop + 12, `피보나치 0 ~ 1.414 (${fp(low)} → ${fp(high)})`, 'rgba(15, 23, 42, 0.9)', '#e2e8f0', 'left', `700 10px ${FONT_FAMILY}`);
         }
       }
     }
@@ -1057,7 +1068,7 @@ function CandleChart({
       }
       const badgeY = clamp(yAt(last.close), priceTop + 8, priceBottom - 8);
       ctx.font = `700 10px ${FONT_FAMILY}`;
-      const label = fmtPrice(last.close);
+      const label = fp(last.close);
       const w = Math.max(axisW - 4, ctx.measureText(label).width + 8);
       ctx.fillStyle = lineColor;
       ctx.beginPath();
@@ -1093,7 +1104,7 @@ function CandleChart({
         ['종', focus.close, focusChange >= 0 ? COLORS.up : COLORS.down],
       ];
       for (const [k, v, color] of items) {
-        const txt = `${k} ${fmtPrice(v)}`;
+        const txt = `${k} ${fp(v)}`;
         ctx.fillStyle = color || '#cbd5e1';
         if (x + ctx.measureText(txt).width > plotRight - 2) break;
         ctx.fillText(txt, x, 14);
@@ -1130,7 +1141,7 @@ function CandleChart({
       ctx.stroke();
       ctx.restore();
       // 가격 배지
-      const priceLabel = fmtPrice(clamp(hover.price, priceRange.min, priceRange.max));
+      const priceLabel = fp(clamp(hover.price, priceRange.min, priceRange.max));
       ctx.font = `700 10px ${FONT_FAMILY}`;
       const bw = Math.max(axisW - 4, ctx.measureText(priceLabel).width + 8);
       ctx.fillStyle = '#334155';

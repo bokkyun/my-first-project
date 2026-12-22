@@ -80,7 +80,7 @@ function simulateTrade(list, signalIndex, plan) {
  *     tp1Index:number|null,tp2Index:number|null,tp3Index:number|null,slIndex:number|null,endIndex:number,pending:boolean}>
  * }}
  */
-export function runWinRateBacktest(candles) {
+export function runWinRateBacktest(candles, { currency = 'KRW' } = {}) {
   const list = (candles || []).filter(isValidCandle);
   const n = list.length;
   const lastDate = n > 0 ? list[n - 1].date : null;
@@ -94,7 +94,7 @@ export function runWinRateBacktest(candles) {
   for (let i = BACKTEST_MIN_HISTORY; i < n; i += 1) {
     // 그 봉 시점까지의 데이터만으로 분석 (미래 데이터 참조 없음)
     const slice = list.slice(Math.max(0, i + 1 - ANALYSIS_BARS), i + 1);
-    const analysis = analyzePriceAction(slice);
+    const analysis = analyzePriceAction(slice, { currency });
     const ev = analysis ? evaluateEntryLong(analysis) : null;
     const inZone = Boolean(ev?.inEntryZone);
     evaluatedBars += 1;

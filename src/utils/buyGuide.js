@@ -1,4 +1,4 @@
-import { ANALYSIS_BARS, BREAKOUT_VOLUME_MIN_RATIO, formatRatio, formatVolumeRatio, formatWon } from './priceAction';
+import { ANALYSIS_BARS, BREAKOUT_VOLUME_MIN_RATIO, formatPrice, formatRatio, formatVolumeRatio, normalizeCurrency } from './priceAction';
 
 /**
  * 한눈에 보는 매수 가이드 계산 로직 (순수 함수)
@@ -48,6 +48,8 @@ function zoneGapText(price, low, high) {
  */
 export function buildBuyGuide(analysis, entryEval) {
   if (!analysis) return null;
+  const currency = normalizeCurrency(analysis.currency);
+  const fmtPrice = (v) => formatPrice(v, currency);
 
   const price = analysis.currentPrice;
   const entry = analysis.entry || null;
@@ -76,12 +78,12 @@ export function buildBuyGuide(analysis, entryEval) {
   } else if (belowStop) {
     tone = 'stop';
     headline = '🛑 손절 기준 아래 · 지금은 관망 권장';
-    explain = `지금 가격이 손절 기준(${formatWon(stop)}) 아래로 내려왔어요. 지금 사면 손실이 커지기 쉬우니 지켜보는 게 좋아요.`;
+    explain = `지금 가격이 손절 기준(${fmtPrice(stop)}) 아래로 내려왔어요. 지금 사면 손실이 커지기 쉬우니 지켜보는 게 좋아요.`;
   } else if (inEntryZone) {
     if (volumeOk === false) {
       tone = 'warn';
       headline = '⚠️ 구간 안이지만 돌파 거래량 부족';
-      explain = `지금 가격이 가장 효율적인 매수 구간(${formatWon(low)}~${formatWon(high)}) 안에 있지만, 돌파할 때 거래량이 20일 평균의 ${formatVolumeRatio(volumeRatio)}배로 ${minVolumeRatio}배에 못 미쳐요. 거래량이 붙은 돌파가 확인될 때까지는 신호로 보지 않아요.`;
+      explain = `지금 가격이 가장 효율적인 매수 구간(${fmtPrice(low)}~${fmtPrice(high)}) 안에 있지만, 돌파할 때 거래량이 20일 평균의 ${formatVolumeRatio(volumeRatio)}배로 ${minVolumeRatio}배에 못 미쳐요. 거래량이 붙은 돌파가 확인될 때까지는 신호로 보지 않아요.`;
     } else {
       tone = 'good';
       headline = '🟢 지금 매수 효율 구간 안입니다';
@@ -89,18 +91,18 @@ export function buildBuyGuide(analysis, entryEval) {
         Number.isFinite(pctDiff(price, stop)) ? `손절까지 ${fmtPct(pctDiff(price, stop))}` : '',
         rr && Number.isFinite(rr.target1) ? `1차 익절 목표까지 ${fmtPct(pctDiff(price, rr.target1))}` : '',
       ].filter(Boolean).join(', ');
-      explain = `지금 가격이 가장 효율적인 매수 구간(${formatWon(low)}~${formatWon(high)}) 안에 있어요.${extra ? ` 여기서 사면 ${extra}예요.` : ''}`;
+      explain = `지금 가격이 가장 효율적인 매수 구간(${fmtPrice(low)}~${fmtPrice(high)}) 안에 있어요.${extra ? ` 여기서 사면 ${extra}예요.` : ''}`;
     }
   } else if (confirmed && price > high) {
     tone = 'wait';
     headline = '⏳ 돌파 후 상승 중 · 눌림목 대기';
-    explain = `이미 돌파하고 오르는 중이라 지금은 가격이 부담스러워요. ${formatWon(low)}~${formatWon(high)} 구간까지 눌려올 때를 기다리세요.`;
+    explain = `이미 돌파하고 오르는 중이라 지금은 가격이 부담스러워요. ${fmtPrice(low)}~${fmtPrice(high)} 구간까지 눌려올 때를 기다리세요.`;
   } else if (confirmed && price < low) {
     tone = 'warn';
     headline = '⚠️ 진입 구간 아래 이탈 · 지지 확인 필요';
-    explain = `가격이 매수 구간 아래로 내려왔어요. 손절 기준(${formatWon(stop)}) 위에서 지지가 확인될 때까지는 서두르지 마세요.`;
+    explain = `가격이 매수 구간 아래로 내려왔어요. 손절 기준(${fmtPrice(stop)}) 위에서 지지가 확인될 때까지는 서두르지 마세요.`;
   } else {
-    explain = `아직 돌파 전이라 진입 신호는 아니에요. 돌파가 확인된 뒤 ${formatWon(low)}~${formatWon(high)} 부근까지 눌려올 때 사는 게 좋아요.`;
+    explain = `아직 돌파 전이라 진입 신호는 아니에요. 돌파가 확인된 뒤 ${fmtPrice(low)}~${fmtPrice(high)} 부근까지 눌려올 때 사는 게 좋아요.`;
   }
 
   // ── 1. 가장 효율적인 매수 구간 ──
@@ -167,7 +169,7 @@ export function buildBuyGuide(analysis, entryEval) {
   const fvgPosLabel = (f) => (
     f.pricePosition === 'inside' ? '현재가가 FVG 안' : f.pricePosition === 'below' ? '현재가가 FVG 아래' : '현재가가 FVG 위'
   );
-  const fvgRange = (f) => `${formatWon(f.low)} ~ ${formatWon(f.high)}`;
+  const fvgRange = (f) => `${fmtPrice(f.low)} ~ ${fmtPrice(f.high)}`;
   let fvgTone = 'slate';
   let fvgText;
   if (overlapFvg) {
@@ -188,15 +190,15 @@ export function buildBuyGuide(analysis, entryEval) {
     explain,
     zone: {
       tag: zoneTag,
-      value: entry ? `${formatWon(low)} ~ ${formatWon(high)}` : '-',
+      value: entry ? `${fmtPrice(low)} ~ ${fmtPrice(high)}` : '-',
       sub: zoneSub,
     },
     stop: {
-      value: stop != null ? formatWon(stop) : '-',
+      value: stop != null ? fmtPrice(stop) : '-',
       sub: stopSub,
     },
     target: {
-      value: rr ? `${formatWon(rr.target1)} ~ ${formatWon(rr.target2)}` : '-',
+      value: rr ? `${fmtPrice(rr.target1)} ~ ${fmtPrice(rr.target2)}` : '-',
       sub: targetSub,
     },
     rr: {

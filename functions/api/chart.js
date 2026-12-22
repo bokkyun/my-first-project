@@ -3,7 +3,8 @@
  *
  *   1) 국내 주식 일봉 : GET /api/chart?code=005930
  *   2) 업비트 코인 일봉 : GET /api/chart?code=KRW-SOL  (원화 마켓 · 최대 400봉)
- *   3) 업비트 원화 마켓 목록 : GET /api/chart?list=krw  (또는 /api/crypto-markets)
+ *   3) 미국 주식 일봉 : GET /api/chart?code=AAPL  (또는 US:AAPL · BRK-B · Yahoo Finance v8 chart · 2년 일봉)
+ *   4) 업비트 원화 마켓 목록 : GET /api/chart?list=krw  (또는 /api/crypto-markets)
  *
  * 네이버 금융·업비트 API 는 브라우저 CORS 가 막혀 있어(또는 응답 형식이 제각각이라)
  * 같은 출처(moneycalai.com/api/chart)로 중계합니다. 응답은 가벼운 배열 형식:
@@ -233,6 +234,128 @@ async function handleCryptoCandles(rawCode, wantedBars) {
   }
 }
 
+// ── 🇺🇸 미국주식 (Yahoo Finance v8 chart) ─────────────────────────────────────
+
+const US_TICKER_RE = /^[A-Z][A-Z0-9-]{0,11}$/;
+
+/** 'US:AAPL' · 'aapl' · 'brk.b' → 'AAPL' / 'BRK-B' (미국 티커가 아니면 null) */
+function normalizeUsTicker(raw) {
+  let s = String(raw ?? '').trim().toUpperCase();
+  if (s.startsWith('US:')) s = s.slice(3);
+  s = s.replace(/\./g, '-').replace(/[^A-Z0-9-]/g, '');
+  return US_TICKER_RE.test(s) ? s : null;
+}
+
+/** epoch 초 + 거래소 오프셋 → 거래소 현지 날짜 YYYYMMDD */
+function ymdFromEpochSec(sec, offsetSec = 0) {
+  const n = Number(sec);
+  if (!Number.isFinite(n)) return null;
+  const d = new Date((n + offsetSec) * 1000);
+  if (Number.isNaN(d.getTime())) return null;
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(d.getUTCDate()).padStart(2, '0');
+  return `${y}${m}${dd}`;
+}
+
+/** 달러 가격은 소수 4자리까지 보존 (저가주 대응 · 표시는 프론트에서 소수 2자리) */
+function usdNum(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return NaN;
+  return Math.round(n * 10000) / 10000;
+}
+
+/** Yahoo Finance v8 chart 일봉 (query1 → query2 순서로 시도) */
+async function fetchYahooUsChart(ticker) {
+  const hosts = ['query1.finance.yahoo.com', 'query2.finance.yahoo.com'];
+  let lastErr = null;
+  for (const host of hosts) {
+    const url = `https://${host}/v8/finance/chart/${encodeURIComponent(ticker)}?interval=1d&range=2y&includePrePost=false&events=div%2Csplit`;
+    try {
+      const res = await fetch(url, {
+        headers: {
+          'User-Agent': UA,
+          Accept: 'application/json, text/plain, */*',
+          'Accept-Language': 'en-US,en;q=0.9',
+        },
+        cf: { cacheTtl: 300, cacheEverything: true },
+      });
+      if (res.status === 404) {
+        const err = new Error('not_found');
+        err.notFound = true;
+        throw err;
+      }
+      if (!res.ok) throw new Error(`yahoo ${res.status}`);
+      const data = await res.json();
+      const result = data?.chart?.result?.[0];
+      if (!result) {
+        const code = data?.chart?.error?.code;
+        if (code === 'Not Found') {
+          const err = new Error('not_found');
+          err.notFound = true;
+          throw err;
+        }
+        throw new Error(`yahoo ${code || 'empty'}`);
+      }
+      const ts = Array.isArray(result.timestamp) ? result.timestamp : [];
+      const q = result.indicators?.quote?.[0] || {};
+      const offset = Number(result.meta?.gmtoffset) || 0;
+      const rows = [];
+      for (let i = 0; i < ts.length; i += 1) {
+        const o = usdNum(q.open?.[i]);
+        const h = usdNum(q.high?.[i]);
+        const l = usdNum(q.low?.[i]);
+        const c = usdNum(q.close?.[i]);
+        const v = Number(q.volume?.[i]) || 0;
+        const ymd = ymdFromEpochSec(ts[i], offset);
+        if (!ymd || !(c > 0) || !(h >= l) || ![o, h, l].every(Number.isFinite)) continue;
+        rows.push([ymd, o, h, l, c, v]);
+      }
+      if (rows.length === 0) throw new Error('yahoo empty candles');
+      return {
+        candles: normalize(rows),
+        meta: {
+          name: String(result.meta?.longName || result.meta?.shortName || ticker),
+          currency: 'USD',
+          exchangeName: String(result.meta?.fullExchangeName || result.meta?.exchangeName || 'US'),
+          timezone: String(result.meta?.exchangeTimezoneName || 'America/New_York'),
+        },
+      };
+    } catch (e) {
+      if (e?.notFound) throw e;
+      lastErr = e;
+    }
+  }
+  throw lastErr || new Error('yahoo_failed');
+}
+
+async function handleUsCandles(rawCode) {
+  const ticker = normalizeUsTicker(rawCode);
+  if (!ticker) return jsonResponse({ ok: false, code: rawCode, error: 'invalid_code' }, 400);
+  try {
+    const { candles, meta } = await fetchYahooUsChart(ticker);
+    if (candles.length < 2) {
+      return jsonResponse({ ok: false, code: ticker, error: 'upstream_empty' }, 502);
+    }
+    return jsonResponse({
+      ok: true,
+      code: ticker,
+      source: 'yahoo',
+      candles,
+      meta: {
+        code: ticker,
+        ticker,
+        exchange: 'us',
+        bars: candles.length,
+        ...meta,
+      },
+    });
+  } catch (e) {
+    if (e?.notFound) return jsonResponse({ ok: false, code: ticker, error: 'invalid_ticker' }, 404);
+    return jsonResponse({ ok: false, code: ticker, error: 'upstream_failed', detail: e?.message || String(e) }, 502);
+  }
+}
+
 /** 업비트 원화(KRW) 마켓 전체 목록 */
 export async function handleCryptoMarkets() {
   try {
@@ -268,11 +391,16 @@ export async function onRequestGet(context) {
     return handleCryptoMarkets();
   }
 
-  // 업비트 코인 일봉: code=KRW-SOL (또는 market=KRW-SOL, 티커만 입력해도 허용)
+  // 업비트 코인 일봉: code=KRW-SOL (또는 market=KRW-SOL)
   const rawCode = String(url.searchParams.get('code') || url.searchParams.get('market') || '').trim();
-  const looksCrypto = /^KRW-/i.test(rawCode) || /^[A-Za-z]{2,15}$/.test(rawCode);
-  if (looksCrypto) {
-    return handleCryptoCandles(rawCode, url.searchParams.get('bars') || url.searchParams.get('count'));
+  const bars = url.searchParams.get('bars') || url.searchParams.get('count');
+  if (/^KRW-/i.test(rawCode)) {
+    return handleCryptoCandles(rawCode, bars);
+  }
+
+  // 🇺🇸 미국주식 일봉: 영문 티커(AAPL, BRK-B, US:AAPL)
+  if (!/^\d{6}$/.test(rawCode) && normalizeUsTicker(rawCode)) {
+    return handleUsCandles(rawCode);
   }
 
   const code = String(url.searchParams.get('code') || '').replace(/[^0-9]/g, '').slice(0, 6);
