@@ -287,7 +287,7 @@ export const US_STOCKS = [
   ["LII", "Lennox International", "S&P500"],
   ["LIN", "Linde plc", "S&P500·나스닥100"],
   ["LITE", "Lumentum", "S&P500·나스닥100"],
-  ["LLY", "Eli Lilly", "S["LLY", "Lilly (Eli)", "S&P500"]P500"],
+  ["LLY", "Eli Lilly", "S&P500"],
   ["LMT", "Lockheed Martin", "S&P500"],
   ["LNT", "Alliant Energy", "S&P500"],
   ["LOW", "Lowe's", "S&P500"],
