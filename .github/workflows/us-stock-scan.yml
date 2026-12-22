@@ -1,0 +1,40 @@
+# 미국주식 스캔(S&P 500 + 나스닥 100) — 미리보기 전용.
+# 텔레그램·Supabase 비밀값을 넘기지 않으므로 발송·적재는 일어나지 않는다.
+# 실제 발송·매일 예약은 복균 님 허락 후 따로 추가한다.
+name: US stock scan (preview)
+
+on:
+  push:
+    branches: [us-stock-scan]
+  workflow_dispatch:
+
+concurrency:
+  group: us-stock-scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: kis-test/us-stock-scan
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: pip install finance-datareader pandas requests lxml
+      - name: Scan (preview only)
+        env:
+          PYTHONUNBUFFERED: '1'
+        run: python us_scan.py --out result.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: us-scan-result
+          path: kis-test/us-stock-scan/result.json
+          if-no-files-found: ignore
