@@ -8,7 +8,7 @@ import {
 import MoneyCalAiTitle from './MoneyCalAiTitle';
 import {
   CalendarMonth, GroupAdd, PersonAdd,
-  Logout, Settings, Notifications, Menu as MenuIcon, Receipt,
+  Logout, Settings, Notifications, Menu as MenuIcon,
 } from '@mui/icons-material';
 import { useAuth } from '../../hooks/useAuth';
 import { getAuthDisplayName, getDisplayEmail, getAvatarLetter } from '../../utils/profileDisplay';
@@ -202,11 +202,6 @@ function Navbar({ profile, onMenuClick, showLangToggle = false }) {
           <MenuItem onClick={() => { handleMenuClose(); navigate('/groups/join'); }}>
             <ListItemIcon><PersonAdd fontSize="small" /></ListItemIcon>
             {t('그룹 가입', 'Join Group')}
-          </MenuItem>
-          <Divider />
-          <MenuItem onClick={() => { handleMenuClose(); navigate('/expenses'); }}>
-            <ListItemIcon><Receipt fontSize="small" /></ListItemIcon>
-            {t('영수증 등록', 'Add Receipt')}
           </MenuItem>
           <Divider />
           <MenuItem onClick={() => { handleMenuClose(); navigate('/profile'); }}>

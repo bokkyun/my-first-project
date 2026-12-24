@@ -6,6 +6,10 @@ import {
   getMonthRangeYmd8,
   buildDartListQuery,
 } from '../utils/opendartIpoApi';
+import { cachedAsync } from '../utils/asyncCache';
+
+/** 같은 구간(공모 공시 목록)을 짧은 시간 안에 다시 부를 때(월 이동 후 복귀·datesSet 중복) 재사용 */
+const DART_LIST_CACHE_MS = 10 * 60 * 1000;
 
 /**
  * Open DART 공시(공모·지분증권 C001 등) → 캘린더 이벤트
@@ -40,7 +44,12 @@ export function useDartIpoEvents(enabled, viewRange) {
       const maxPages = Number.isFinite(dartMaxPages) && dartMaxPages >= 1
         ? Math.min(Math.floor(dartMaxPages), 35)
         : 25;
-      const { items, error } = await fetchDartListAllPages(dartListPath(), ymd, maxPages);
+      const { items, error } = await cachedAsync(
+        `dart:ipo:${ymd.bgn_de}:${ymd.end_de}:${maxPages}`,
+        DART_LIST_CACHE_MS,
+        () => fetchDartListAllPages(dartListPath(), ymd, maxPages),
+        { shouldCache: (r) => !r?.error },
+      );
       if (error) {
         setFetchError(error);
         setRawEvents([]);

@@ -1,12 +1,9 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import {
-  Box, Snackbar, Alert, useTheme, Button, Dialog, DialogTitle, DialogContent, IconButton,
+  Box, Snackbar, Alert, useTheme, Button,
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
-import ReceiptIcon from '@mui/icons-material/Receipt';
-import ShowChartIcon from '@mui/icons-material/ShowChart';
 import CandlestickChartIcon from '@mui/icons-material/CandlestickChart';
-import CloseIcon from '@mui/icons-material/Close';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
@@ -39,8 +36,6 @@ import { useStockDailyProfits } from '../hooks/useStockDailyProfits';
 import { useStockTrades } from '../hooks/useStockTrades';
 import ExternalExpenseEventDialog from '../components/landing/ExternalExpenseEventDialog';
 import ExternalStockTradeEventDialog from '../components/landing/ExternalStockTradeEventDialog';
-import ReceiptUploader from '../components/ReceiptUploader';
-import StockUploader from '../components/StockUploader';
 import TodayHotSignalBanner from '../components/landing/TodayHotSignalBanner';
 import { eventPassesSidebarCalendarFilters } from '../utils/calendarEventFilters';
 import { ALL_BUY_SIGNAL_TYPE_KEYS } from '../constants/buySignalTypes';
@@ -202,8 +197,6 @@ function CalendarPage() {
   const [selectedExpenseEvent, setSelectedExpenseEvent] = useState(null);
   const [stockTradeDetailOpen, setStockTradeDetailOpen] = useState(false);
   const [selectedStockTradeEvent, setSelectedStockTradeEvent] = useState(null);
-  const [receiptDialogOpen, setReceiptDialogOpen] = useState(false);
-  const [stockTradeDialogOpen, setStockTradeDialogOpen] = useState(false);
   /** 모바일 사이드바 */
   const [sidebarOpen, setSidebarOpen] = useState(false);
   /** 다이얼로그·시트 — selectedDate 는 dayEventsForSheet 보다 먼저 선언해야 함 */
@@ -221,25 +214,30 @@ function CalendarPage() {
   const { events, createEvent, updateEvent, deleteEvent } = useEvents(user?.id, visibleGroupIds);
   /** 한국 전용 데이터(청약·공모·국내 실적·국내 매수시그널)는 한국어 모드에서만 표시 — 영어 모드는 미국·코인 위주 */
   const isKoMode = lang !== 'en';
-  const showAptSplyActive = showAptSply && isKoMode;
-  const showIpoActive = showIpo && isKoMode;
-  const showKrEarnings = showDartPeriodic && isKoMode;
-  const showKrBuySignalsActive = showBuySignals && isKoMode;
+  /** FullCalendar datesSet 이 실제 표시 범위를 알려주기 전에는 외부 데이터를 조회하지 않는다
+   *  (초기 기본값(이번 달 1일~말일)과 실제 그리드 범위가 달라 같은 달을 두 번 부르던 중복 호출 방지) */
+  const showAptSplyActive = showAptSply && isKoMode && calendarRangeReady;
+  const showIpoActive = showIpo && isKoMode && calendarRangeReady;
+  const showKrEarnings = showDartPeriodic && isKoMode && calendarRangeReady;
+  const showKrBuySignalsActive = showBuySignals && isKoMode && calendarRangeReady;
+  const showUsEarningsActive = showUsEarnings && calendarRangeReady;
+  const showFredActive = showFred && calendarRangeReady;
+  const showBokActive = showBok && calendarRangeReady;
   const { events: aptSplyList, error: aptSplyError } = useRebAptSplyEvents(showAptSplyActive, viewRange);
   const { events: ipoList, error: ipoError } = useDartIpoEvents(showIpoActive, viewRange);
   const { events: dartPeriodicList, error: dartPeriodicError } = useDartPeriodicReports(showKrEarnings, viewRange);
-  const { events: usEarningsList, error: usEarningsError } = useUsEarnings(showUsEarnings, viewRange);
+  const { events: usEarningsList, error: usEarningsError } = useUsEarnings(showUsEarningsActive, viewRange);
   const {
     events: fredCalendarEvents,
     loading: fredLoading,
     error: fredError,
     syncFromFred,
-  } = useFredEconomicEvents(showFred, viewRange, user?.id ?? null, lang);
+  } = useFredEconomicEvents(showFredActive, viewRange, user?.id ?? null, lang);
   const {
     events: bokCalendarEvents,
     loading: bokLoading,
     error: bokError,
-  } = useBokEconomicEvents(showBok, viewRange, lang);
+  } = useBokEconomicEvents(showBokActive, viewRange, lang);
   const enabledSignalTypes = useMemo(
     () => Object.entries(signalTypeFilters)
       .filter(([, checked]) => checked)
@@ -247,7 +245,7 @@ function CalendarPage() {
     [signalTypeFilters]
   );
   const { events: krSignalEvents, error: krSignalError } = useSignalEvents(
-    showKrBuySignalsActive && calendarRangeReady, viewRange, enabledSignalTypes, KR_BUY_SIGNAL_MARKETS,
+    showKrBuySignalsActive, viewRange, enabledSignalTypes, KR_BUY_SIGNAL_MARKETS,
   );
   const { events: usSignalEvents, error: usSignalError } = useSignalEvents(
     showUsBuySignals && calendarRangeReady, viewRange, enabledSignalTypes, US_BUY_SIGNAL_MARKETS,
@@ -259,56 +257,22 @@ function CalendarPage() {
   const {
     stocks: todayHotSignalStocks,
     date: todayHotSignalDate,
-  } = useTodayHotSignalStocks({ minSignalCount: 3, limit: 8, lang });
+  } = useTodayHotSignalStocks({ minSignalCount: 3, limit: 8, lang, enabled: calendarRangeReady });
   const {
     calendarEvents: expenseCalendarEvents,
     error: expenseError,
-    refreshExpenses,
     deleteExpense,
-  } = useExpenses(user?.id ?? null, viewRange, Boolean(user?.id));
+  } = useExpenses(user?.id ?? null, viewRange, Boolean(user?.id) && calendarRangeReady);
   const {
     calendarEvents: stockTradeCalendarEvents,
     error: stockTradeError,
-    refreshStockTrades,
     deleteStockTrade,
-  } = useStockTrades(user?.id ?? null, viewRange, Boolean(user?.id));
+  } = useStockTrades(user?.id ?? null, viewRange, Boolean(user?.id) && calendarRangeReady);
   const {
     byDate: dailyStockProfits,
     error: stockProfitError,
     refreshStockProfits,
-  } = useStockDailyProfits(user?.id ?? null, viewRange);
-
-  const refreshCalendar = useCallback((date) => {
-    void refreshExpenses();
-    void refreshStockTrades();
-    void refreshStockProfits();
-    if (date) {
-      setSelectedDate(String(date).slice(0, 10));
-      setSnack({
-        open: true,
-        msg: t(`${String(date).slice(0, 10)} 반영되었습니다.`, `${String(date).slice(0, 10)} updated.`),
-        severity: 'success',
-      });
-    }
-  }, [refreshExpenses, refreshStockTrades, refreshStockProfits, t]);
-
-  const refreshCalendarFromStockTrades = useCallback(({ dates }) => {
-    void refreshStockTrades();
-    void refreshStockProfits();
-    const first = dates?.[0];
-    if (first) {
-      setSelectedDate(String(first).slice(0, 10));
-    }
-    const dayCount = dates?.length ? dates.length : 0;
-    setSnack({
-      open: true,
-      msg: t(
-        `체결 ${dayCount}일치가 캘린더에 반영되었습니다.`,
-        `Added trades for ${dayCount} day${dayCount === 1 ? '' : 's'} to the calendar.`,
-      ),
-      severity: 'success',
-    });
-  }, [refreshStockTrades, refreshStockProfits, t]);
+  } = useStockDailyProfits(user?.id ?? null, viewRange, Boolean(user?.id) && calendarRangeReady);
 
   const calendarEvents = useMemo(() => {
     const list = [...events];
@@ -319,14 +283,14 @@ function CalendarPage() {
     if (showAptSplyActive) list.push(...aptSplyList);
     if (showIpoActive) list.push(...ipoList);
     if (showKrEarnings) list.push(...dartPeriodicList);
-    if (showUsEarnings) list.push(...usEarningsList);
-    if (showFred) list.push(...fredCalendarEvents);
-    if (showBok) list.push(...bokCalendarEvents);
+    if (showUsEarningsActive) list.push(...usEarningsList);
+    if (showFredActive) list.push(...fredCalendarEvents);
+    if (showBokActive) list.push(...bokCalendarEvents);
     if (showKrBuySignalsActive) list.push(...krSignalEvents);
-    if (showUsBuySignals) list.push(...usSignalEvents);
-    if (showCryptoBuySignals) list.push(...cryptoSignalEvents);
+    if (showUsBuySignals && calendarRangeReady) list.push(...usSignalEvents);
+    if (showCryptoBuySignals && calendarRangeReady) list.push(...cryptoSignalEvents);
     return list;
-  }, [events, user?.id, expenseCalendarEvents, stockTradeCalendarEvents, aptSplyList, showAptSplyActive, ipoList, showIpoActive, dartPeriodicList, showKrEarnings, usEarningsList, showUsEarnings, showFred, fredCalendarEvents, showBok, bokCalendarEvents, showKrBuySignalsActive, krSignalEvents, showUsBuySignals, usSignalEvents, showCryptoBuySignals, cryptoSignalEvents]);
+  }, [events, user?.id, expenseCalendarEvents, stockTradeCalendarEvents, aptSplyList, showAptSplyActive, ipoList, showIpoActive, dartPeriodicList, showKrEarnings, usEarningsList, showUsEarningsActive, showFredActive, fredCalendarEvents, showBokActive, bokCalendarEvents, showKrBuySignalsActive, krSignalEvents, showUsBuySignals, calendarRangeReady, usSignalEvents, showCryptoBuySignals, cryptoSignalEvents]);
 
   /** 표시 중인 뷰 구간에 속하는 일정만(월 뷰에서는 해당 월만, 전·익월 칸 제외) + 공모주·청약·실적은 날짜별 요약 */
   const calendarEventsForGrid = useMemo(() => {
@@ -818,28 +782,6 @@ function CalendarPage() {
               <Button
                 variant="outlined"
                 size="small"
-                startIcon={<ShowChartIcon />}
-                onClick={() => setStockTradeDialogOpen(true)}
-                aria-label={t('체결 등록', 'Add Trade')}
-              >
-                {t('체결 등록', 'Add Trade')}
-              </Button>
-            )}
-            {user?.id && (
-              <Button
-                variant="outlined"
-                size="small"
-                startIcon={<ReceiptIcon />}
-                onClick={() => setReceiptDialogOpen(true)}
-                aria-label={t('영수증 등록', 'Add Receipt')}
-              >
-                {t('영수증 등록', 'Add Receipt')}
-              </Button>
-            )}
-            {user?.id && (
-              <Button
-                variant="outlined"
-                size="small"
                 startIcon={<SearchIcon />}
                 onClick={() => setMyEventSearchOpen(true)}
                 aria-label={t('일정 검색', 'Search Events')}
@@ -948,56 +890,6 @@ function CalendarPage() {
         event={selectedStockTradeEvent}
         onDelete={handleDeleteStockTrade}
       />
-
-      <Dialog
-        open={receiptDialogOpen}
-        onClose={() => setReceiptDialogOpen(false)}
-        fullWidth
-        maxWidth="md"
-        PaperProps={{ sx: { borderRadius: 2 } }}
-      >
-        <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', pr: 1 }}>
-          <span>{t('영수증 등록', 'Add Receipt')}</span>
-          <IconButton onClick={() => setReceiptDialogOpen(false)} aria-label={t('닫기', 'Close')} size="small">
-            <CloseIcon />
-          </IconButton>
-        </DialogTitle>
-        <DialogContent dividers>
-          {receiptDialogOpen && (
-            <ReceiptUploader
-              onSaved={(data) => {
-                refreshCalendar(data.date);
-                setReceiptDialogOpen(false);
-              }}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
-
-      <Dialog
-        open={stockTradeDialogOpen}
-        onClose={() => setStockTradeDialogOpen(false)}
-        fullWidth
-        maxWidth="lg"
-        PaperProps={{ sx: { borderRadius: 2 } }}
-      >
-        <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', pr: 1 }}>
-          <span>{t('체결 등록', 'Add Trade')}</span>
-          <IconButton onClick={() => setStockTradeDialogOpen(false)} aria-label={t('닫기', 'Close')} size="small">
-            <CloseIcon />
-          </IconButton>
-        </DialogTitle>
-        <DialogContent dividers>
-          {stockTradeDialogOpen && (
-            <StockUploader
-              onSaved={(result) => {
-                refreshCalendarFromStockTrades(result);
-                setStockTradeDialogOpen(false);
-              }}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
 
       <EventDetailDialog
         open={detailDialogOpen}

@@ -102,7 +102,8 @@ export const SIGNAL_POLL_INTERVAL_MS = 90_000;
 
 const SIGNAL_SELECT_COLUMNS = 'date, code, name, market, signal_type, signal_category, signal_name';
 
-/** 진행 중인 (startYmd, endYmd) 요청 — 훅 3개가 같은 범위를 동시에 불러도 네트워크는 1번만 */
+/** 진행 중인 (startYmd, endYmd) 요청 — 훅 3개가 같은 범위를 동시에 불러도 네트워크는 1번만
+ *  key -> { startYmd, endYmd, promise } */
 const inFlightMap = new Map();
 /** 최근 성공 응답 메모리 캐시: key -> { startYmd, endYmd, data, ts } */
 const memoryCache = new Map();
@@ -392,7 +393,7 @@ export async function fetchSignalsForDateRange(startYmd, endYmd) {
   const key = signalRangeKey(startYmd, endYmd);
 
   const inFlight = inFlightMap.get(key);
-  if (inFlight) return inFlight;
+  if (inFlight) return inFlight.promise;
 
   const exactMem = memoryCache.get(key);
   if (exactMem && Date.now() - exactMem.ts <= SIGNAL_MEMORY_CACHE_TTL_MS) {
@@ -405,6 +406,20 @@ export async function fetchSignalsForDateRange(startYmd, endYmd) {
     return { data: subset, error: null };
   }
 
+  /** 지금 진행 중인 더 넓은 범위 요청이 이 구간을 덮으면 그 결과를 그대로 잘라 쓴다
+   *  (예: 오늘 하루 핫시그널 조회가 같은 틱에 시작한 달력 전체 범위 요청과 겹쳐도 추가 요청 없음) */
+  for (const entry of inFlightMap.values()) {
+    if (entry.startYmd <= startYmd && entry.endYmd >= endYmd) {
+      const res = await entry.promise;
+      if (res?.error || !Array.isArray(res?.data)) return res || { data: null, error: res?.error || null };
+      const subset = res.data.filter((r) => r.date >= startYmd && r.date <= endYmd);
+      const ts = Date.now();
+      memoryCache.set(key, { startYmd, endYmd, data: subset, ts });
+      return { data: subset, error: null };
+    }
+  }
+
+  const entry = { startYmd, endYmd, promise: null };
   const promise = (async () => {
     const res = await fetchSignalsFromNetwork(startYmd, endYmd);
     if (!res.error && Array.isArray(res.data)) {
@@ -418,12 +433,13 @@ export async function fetchSignalsForDateRange(startYmd, endYmd) {
     }
     return res;
   })();
+  entry.promise = promise;
 
-  inFlightMap.set(key, promise);
+  inFlightMap.set(key, entry);
   try {
     return await promise;
   } finally {
-    if (inFlightMap.get(key) === promise) inFlightMap.delete(key);
+    if (inFlightMap.get(key) === entry) inFlightMap.delete(key);
   }
 }
 

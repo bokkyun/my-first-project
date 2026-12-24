@@ -7,6 +7,10 @@ import {
   getMonthRangeYmd8,
   buildDartListQuery,
 } from '../utils/opendartIpoApi';
+import { cachedAsync } from '../utils/asyncCache';
+
+/** 같은 구간(잠정실적 공시 목록)을 짧은 시간 안에 다시 부를 때(월 이동 후 복귀·datesSet 중복) 재사용 */
+const DART_REPORT_CACHE_MS = 10 * 60 * 1000;
 
 /**
  * 국내기업 실적발표 = 거래소 공정공시(I002) 중 «영업(잠정)실적(공정공시)» 계열만.
@@ -76,12 +80,17 @@ export function useDartPeriodicReports(enabled, viewRange) {
 
       const settled = await Promise.all(
         STREAMS.map(async (spec) => {
-          const { items, error } = await fetchDartListAllPages(
-            dartListPath(),
-            ymd,
-            maxPages,
-            fetch,
-            { pblntf_ty: spec.pblntf_ty, pblntf_detail_ty: spec.pblntf_detail_ty },
+          const { items, error } = await cachedAsync(
+            `dart:periodic:${spec.key}:${ymd.bgn_de}:${ymd.end_de}:${maxPages}`,
+            DART_REPORT_CACHE_MS,
+            () => fetchDartListAllPages(
+              dartListPath(),
+              ymd,
+              maxPages,
+              fetch,
+              { pblntf_ty: spec.pblntf_ty, pblntf_detail_ty: spec.pblntf_detail_ty },
+            ),
+            { shouldCache: (r) => !r?.error },
           );
           if (error) {
             errors.push(`${spec.kindLabel}: ${error}`);

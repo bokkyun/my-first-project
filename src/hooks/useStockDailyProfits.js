@@ -17,12 +17,12 @@ function exclusiveEndToInclusiveYmd(exclusiveEnd) {
  * @param {string|null} userId
  * @param {{ start: Date, end: Date }} viewRange
  */
-export function useStockDailyProfits(userId, viewRange) {
+export function useStockDailyProfits(userId, viewRange, enabled = true) {
   const [byDate, setByDate] = useState({});
   const [error, setError] = useState(null);
 
   const refreshStockProfits = useCallback(async () => {
-    if (!userId || !viewRange?.start || !viewRange?.end) {
+    if (!enabled || !userId || !viewRange?.start || !viewRange?.end) {
       setByDate({});
       setError(null);
       return;
@@ -35,7 +35,7 @@ export function useStockDailyProfits(userId, viewRange) {
     const { byDate: next, error: err } = await getDailyProfitsByRange(userId, fromYmd, toYmdStr);
     setByDate(next);
     setError(err);
-  }, [userId, viewRange?.start?.getTime(), viewRange?.end?.getTime()]);
+  }, [enabled, userId, viewRange?.start?.getTime(), viewRange?.end?.getTime()]);
 
   useEffect(() => {
     void refreshStockProfits();

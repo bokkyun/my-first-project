@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '../lib/supabase';
 import { readSupabaseFunctionErrorMessage } from '../utils/readSupabaseFunctionError';
+import { cachedAsync } from '../utils/asyncCache';
 import {
   localizeBokIndicatorLabel,
   localizeBokSourceLabel,
@@ -179,21 +180,36 @@ export function useBokEconomicEvents(enabled, viewRange, lang = 'ko') {
     setLoading(true);
     setFetchError(null);
     try {
-      const { data, error } = await supabase.functions.invoke('fetch-bok-releases', {
-        body: { start, end },
-      });
-      if (error) {
-        const detail = await readSupabaseFunctionErrorMessage(error);
-        setFetchError(enrichBokInvokeHttpMessage(detail));
+      /** 같은 구간(start~end) 동시 호출은 in-flight 공유(네트워크 1번) — 성공 결과는 세션 캐시와 별개로 메모리에도 TTL 동안 재사용 */
+      const result = await cachedAsync(
+        `bok-releases:${start}:${end}`,
+        bypassCache ? 0 : CACHE_TTL_MS,
+        async () => {
+          const { data, error } = await supabase.functions.invoke('fetch-bok-releases', {
+            body: { start, end },
+          });
+          if (error) {
+            const detail = await readSupabaseFunctionErrorMessage(error);
+            return { errorDetail: detail };
+          }
+          if (data && typeof data === 'object' && data.error) {
+            return { bodyError: data };
+          }
+          return { releases: Array.isArray(data?.releases) ? data.releases : [] };
+        },
+        { shouldCache: (r) => Array.isArray(r?.releases) },
+      );
+      if (result.errorDetail != null) {
+        setFetchError(enrichBokInvokeHttpMessage(result.errorDetail));
         setRawRows([]);
         return;
       }
-      if (data && typeof data === 'object' && data.error) {
-        setFetchError(formatBokFunctionBodyError(data) || String(data.error));
+      if (result.bodyError) {
+        setFetchError(formatBokFunctionBodyError(result.bodyError) || String(result.bodyError.error));
         setRawRows([]);
         return;
       }
-      const releases = Array.isArray(data?.releases) ? data.releases : [];
+      const releases = Array.isArray(result.releases) ? result.releases : [];
       setRawRows(releases);
       writeBokCache(start, end, { releases });
     } catch (e) {

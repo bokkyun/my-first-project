@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '../lib/supabase';
+import { cachedAsync } from '../utils/asyncCache';
 import { FOMC_MEETINGS, FOMC_CALENDAR_URL, fomcDecisionKst } from '../data/fomcSchedule';
 import {
   ISM_TITLE_EN,
@@ -176,12 +177,18 @@ export function useFredEconomicEvents(enabled, viewRange, userId, lang = 'ko') {
       };
       const from = pad(viewRange.start, -3);
       const to = pad(viewRange.end, 5);
-      const { data, error } = await supabase
-        .from('fred_economic_releases')
-        .select('*')
-        .gte('release_date', from)
-        .lte('release_date', to)
-        .order('release_date', { ascending: true });
+      /** 같은 구간을 연속으로 다시 불러도(월 이동 복귀·datesSet 중복) 네트워크 호출 1번만 — 60초 메모리 캐시 + in-flight 공유 */
+      const { data, error } = await cachedAsync(
+        `fred-economic-releases:${from}:${to}`,
+        60 * 1000,
+        () => supabase
+          .from('fred_economic_releases')
+          .select('*')
+          .gte('release_date', from)
+          .lte('release_date', to)
+          .order('release_date', { ascending: true }),
+        { shouldCache: (r) => !r?.error },
+      );
       if (error) {
         const code = error.code || '';
         const hint = code === 'PGRST116' || error.message?.includes('does not exist')

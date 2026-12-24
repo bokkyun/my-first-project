@@ -4,9 +4,9 @@ import {
   usEarningsMonthUrl,
   mapUsEarningsRowToCalendarEvent,
 } from '../utils/usEarningsApi';
+import { cachedAsync } from '../utils/asyncCache';
 
-/** 같은 세션에서 월 단위 응답을 재사용 (월 이동 시 재요청 방지) */
-const monthCache = new Map();
+/** 같은 세션에서 월 단위 응답을 재사용 (월 이동 시 재요청 방지) — 동시 요청은 in-flight 공유 */
 const MONTH_CACHE_MS = 30 * 60 * 1000;
 
 /**
@@ -27,20 +27,21 @@ function loadArchive() {
   return archivePromise;
 }
 
-async function fetchUsEarningsMonth(month) {
-  const cached = monthCache.get(month);
-  if (cached && Date.now() - cached.at < MONTH_CACHE_MS) return cached;
-  const res = await fetch(usEarningsMonthUrl(month), { method: 'GET' });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok || json.ok === false) {
-    throw new Error(json.error || `HTTP ${res.status}`);
-  }
-  const events = (Array.isArray(json.events) ? json.events : [])
-    .map(mapUsEarningsRowToCalendarEvent)
-    .filter(Boolean);
-  const entry = { at: Date.now(), events };
-  monthCache.set(month, entry);
-  return entry;
+function fetchUsEarningsMonth(month) {
+  return cachedAsync(
+    `us-earnings:${month}`,
+    MONTH_CACHE_MS,
+    async () => {
+      const res = await fetch(usEarningsMonthUrl(month), { method: 'GET' });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || json.ok === false) {
+        throw new Error(json.error || `HTTP ${res.status}`);
+      }
+      return (Array.isArray(json.events) ? json.events : [])
+        .map(mapUsEarningsRowToCalendarEvent)
+        .filter(Boolean);
+    },
+  );
 }
 
 /**
@@ -70,20 +71,18 @@ export function useUsEarnings(enabled, viewRange) {
     const monthList = monthsKey.split(',');
     setLoading(true);
     setFetchError(null);
-    const [settled, archive] = await Promise.all([
-      Promise.allSettled(monthList.map((m) => fetchUsEarningsMonth(m))),
-      loadArchive(),
-    ]);
+    /** 아카이브에 있는 달은 아카이브(Nasdaq 원본 스냅샷)를 우선 — API(Alpha Vantage)와 날짜가 어긋나 중복 표시되는 것 방지.
+     *  아카이브가 이미 덮는 달은 /api/us-earnings 를 부르지 않는다(불필요한 중복 호출 제거). */
+    const archive = await loadArchive();
+    const archiveMonths = new Set(archive.map((ev) => String(ev._earningsRow?.date || '').slice(0, 7)));
+    const monthsToFetch = monthList.filter((m) => !archiveMonths.has(m));
+    const settled = await Promise.allSettled(monthsToFetch.map((m) => fetchUsEarningsMonth(m)));
     const merged = [];
     const errors = [];
-    /** 아카이브에 있는 달은 아카이브(Nasdaq 원본 스냅샷)를 우선 — API(Alpha Vantage)와 날짜가 어긋나 중복 표시되는 것 방지 */
-    const archiveMonths = new Set(archive.map((ev) => String(ev._earningsRow?.date || '').slice(0, 7)));
-    const apiMonthByIndex = monthList;
-    settled.forEach((r, i) => {
-      const covered = archiveMonths.has(apiMonthByIndex[i]);
+    settled.forEach((r) => {
       if (r.status === 'fulfilled') {
-        if (!covered) merged.push(...r.value.events);
-      } else if (!covered) {
+        merged.push(...r.value);
+      } else {
         errors.push(r.reason?.message || String(r.reason));
       }
     });

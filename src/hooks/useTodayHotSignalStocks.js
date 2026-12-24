@@ -111,6 +111,8 @@ export function useTodayHotSignalStocks({
   minSignalCount = DEFAULT_MIN_SIGNAL_COUNT,
   limit = DEFAULT_LIMIT,
   lang = 'ko',
+  /** false 면 조회하지 않는다 — 달력이 표시 범위를 정하기 전에 따로 오늘 하루를 먼저 불러 중복 요청이 생기는 것을 막는다 */
+  enabled = true,
 } = {}) {
   const [stocks, setStocks] = useState([]);
   const [date, setDate] = useState(() => toYmd(new Date()));
@@ -118,6 +120,11 @@ export function useTodayHotSignalStocks({
   const [error, setError] = useState(null);
 
   useEffect(() => {
+    if (!enabled) {
+      setStocks([]);
+      setLoading(false);
+      return undefined;
+    }
     let active = true;
 
     async function run() {
@@ -195,7 +202,7 @@ export function useTodayHotSignalStocks({
       window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [limit, minSignalCount, lang]);
+  }, [enabled, limit, minSignalCount, lang]);
 
   return { stocks, date, loading, error };
 }
