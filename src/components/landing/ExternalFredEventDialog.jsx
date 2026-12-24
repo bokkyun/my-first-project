@@ -5,6 +5,15 @@ import {
 import { Close, OpenInNew } from '@mui/icons-material';
 import { supabase } from '../../lib/supabase';
 import { useLang } from '../../i18n/langContext';
+import {
+  hasKorean,
+  localizeBokIndicatorLabel,
+  localizeBokSourceLabel,
+  localizeBokSourceName,
+  localizeBokTitle,
+  localizeEcosItemHint,
+  localizeEcosUnit,
+} from '../../i18n/eventLabels';
 
 function todayLocalYmd() {
   const d = new Date();
@@ -154,9 +163,12 @@ function ExternalFredEventDialog({ open, onClose, event }) {
     ? row.source_url
     : null;
 
-  const bokNaverSearchUrl = isBok && row.title
-    ? naverSearchUrl(`한국은행 ${String(row.title).replace(/\s+/g, ' ').trim()}`)
+  const bokSearchQuery = isBok && row.title
+    ? (lang === 'en'
+      ? `${String(row.title).replace(/\s+/g, ' ').trim()} Bank of Korea`
+      : `한국은행 ${String(row.title).replace(/\s+/g, ' ').trim()}`)
     : null;
+  const bokNaverSearchUrl = bokSearchQuery ? naverSearchUrl(bokSearchQuery) : null;
   const showMoneyplanIntlBalance = isBok && isBokInternationalBalanceRelease(row);
   const showMoneyplanM2Liquidity = isBok && isBokCurrencyLiquidityRelease(row);
 
@@ -165,7 +177,7 @@ function ExternalFredEventDialog({ open, onClose, event }) {
       <DialogTitle sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, pb: 1 }}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Typography fontWeight={700} sx={{ pr: 1 }}>
-            {row.title}
+            {isBok ? localizeBokTitle(row.title, lang) : row.title}
             {row.regionFlag ? ` ${row.regionFlag}` : ''}
           </Typography>
         </Box>
@@ -178,7 +190,13 @@ function ExternalFredEventDialog({ open, onClose, event }) {
         <Box sx={{ mt: 1, display: 'flex', flexDirection: 'column', gap: 1 }}>
           <Box>
             <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>{isFredSource ? 'FRED series_id' : t('자료 출처', 'Source')}</Typography>
-            <Typography variant="body2">{isFredSource ? (row.series_id || '—') : (row.source_name || row.series_id || '—')}</Typography>
+            <Typography variant="body2">
+              {isFredSource
+                ? (row.series_id || '—')
+                : (isBok
+                  ? localizeBokSourceName(row.source_name || row.series_id, lang)
+                  : (row.source_name || row.series_id || '—'))}
+            </Typography>
           </Box>
           {isBok && row.ecos_stat_code && (
             <Box>
@@ -235,18 +253,30 @@ function ExternalFredEventDialog({ open, onClose, event }) {
               <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>{t('ECOS 조회 시계열 (해당 구간 최종 시점)', 'ECOS series (latest point in period)')}</Typography>
               <Typography variant="body2" fontWeight={600}>
                 {ecosSnap.data_value}
-                {ecosSnap.unit_name ? ` ${ecosSnap.unit_name}` : ''}
+                {(() => {
+                  const unit = localizeEcosUnit(ecosSnap.unit_name, lang);
+                  return unit ? ` ${unit}` : '';
+                })()}
               </Typography>
               {ecosSnap.time && (
                 <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.25 }}>
-                  {t('시점: ', 'Period: ')}{ecosSnap.time}{ecosSnap.item_hint ? ` · ${ecosSnap.item_hint}` : ''}
+                  {t('시점: ', 'Period: ')}{ecosSnap.time}
+                  {(() => {
+                    const hint = localizeEcosItemHint(ecosSnap.item_hint, lang);
+                    return hint ? ` · ${hint}` : '';
+                  })()}
                 </Typography>
               )}
             </Box>
           )}
           {isBok && !ecosLoading && ecosErr && row.release_date <= todayLocalYmd() && (
             <Typography variant="caption" color="warning.main" sx={{ display: 'block', lineHeight: 1.5 }}>
-              {ecosErr}
+              {lang === 'en' && hasKorean(ecosErr)
+                ? t(
+                  'ECOS에서 값을 가져오지 못했습니다. 아래 통계표 링크에서 확인해 주세요.',
+                  'Could not load the value from ECOS. Check the statistical table link below.',
+                )
+                : ecosErr}
             </Typography>
           )}
         </Box>
@@ -329,7 +359,9 @@ function ExternalFredEventDialog({ open, onClose, event }) {
               color="primary"
               size="small"
             >
-              {row.indicator_label || t('ECOS 통계표·시계열', 'ECOS table / series')}
+              {isBok
+                ? localizeBokIndicatorLabel(row.indicator_label, lang)
+                : (row.indicator_label || t('ECOS 통계표·시계열', 'ECOS table / series'))}
             </Button>
           )}
           {isBok && calendarUrl && (
@@ -355,7 +387,9 @@ function ExternalFredEventDialog({ open, onClose, event }) {
               variant="outlined"
               size="small"
             >
-              {row.source_label || t('보도·첨부 자료', 'Press / attachment')}
+              {isBok
+                ? (localizeBokSourceLabel(row.source_label, lang) || t('보도·첨부 자료', 'Press / attachment'))
+                : (row.source_label || t('보도·첨부 자료', 'Press / attachment'))}
             </Button>
           )}
           {!isBok && legacySourceUrl && (

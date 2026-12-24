@@ -1,6 +1,12 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '../lib/supabase';
 import { readSupabaseFunctionErrorMessage } from '../utils/readSupabaseFunctionError';
+import {
+  localizeBokIndicatorLabel,
+  localizeBokSourceLabel,
+  localizeBokSourceName,
+  localizeBokTitle,
+} from '../i18n/eventLabels';
 
 const KR_MACRO_FLAG = '🇰🇷';
 
@@ -67,16 +73,17 @@ function enrichBokInvokeHttpMessage(msg) {
   return m;
 }
 
-function mapBokRowToCalendarEvent(row) {
+function mapBokRowToCalendarEvent(row, lang = 'ko') {
   const ymd = row.release_date;
   const rawCalendarTitle = String(row.title || '').trim();
   const start = `${ymd}T00:00:00`;
   const endDt = new Date(`${ymd}T12:00:00`);
   endDt.setHours(23, 59, 59, 999);
-  const line = moveBokTemporalToEnd(
+  const lineKo = moveBokTemporalToEnd(
     stripKrLabelPrefix(String(row.title || '').trim())
       || stripKrLabelPrefix(row.category_label || ''),
   ) || '한국은행 통계';
+  const line = lang === 'en' ? localizeBokTitle(lineKo, 'en') : lineKo;
   const title = line;
 
   return {
@@ -92,12 +99,13 @@ function mapBokRowToCalendarEvent(row) {
       title: line,
       raw_calendar_title: rawCalendarTitle,
       series_id: row.category_code || 'BOK',
-      source_name: row.source_name || '한국은행',
+      source_name: localizeBokSourceName(row.source_name || '한국은행', lang),
+      source_label: localizeBokSourceLabel(row.source_label || '', lang),
       calendar_url: row.calendar_url ?? row.source_url,
       indicator_url:
         row.indicator_url
         || (row.ecos_stat_code ? `https://ecos.bok.or.kr/#/SearchStat/${row.ecos_stat_code}` : undefined),
-      indicator_label: row.indicator_label || 'ECOS 통계표·시계열',
+      indicator_label: localizeBokIndicatorLabel(row.indicator_label || 'ECOS 통계표·시계열', lang),
       regionFlag: KR_MACRO_FLAG,
     },
     creator_id: '__bok__',
@@ -137,7 +145,7 @@ function writeBokCache(start, end, payload) {
  * @param {boolean} enabled
  * @param {{ start: Date, end: Date }|null} viewRange
  */
-export function useBokEconomicEvents(enabled, viewRange) {
+export function useBokEconomicEvents(enabled, viewRange, lang = 'ko') {
   const [rawRows, setRawRows] = useState([]);
   const [loading, setLoading] = useState(false);
   const [fetchError, setFetchError] = useState(null);
@@ -212,8 +220,8 @@ export function useBokEconomicEvents(enabled, viewRange) {
 
   const events = useMemo(() => {
     if (!enabled) return [];
-    return (rawRows || []).map(mapBokRowToCalendarEvent);
-  }, [rawRows, enabled]);
+    return (rawRows || []).map((row) => mapBokRowToCalendarEvent(row, lang));
+  }, [rawRows, enabled, lang]);
 
   return {
     events,

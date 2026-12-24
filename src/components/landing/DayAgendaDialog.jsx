@@ -22,7 +22,7 @@ import {
   isUsBuySignalMarket,
 } from '../../constants/buySignalMarkets';
 import { useLang } from '../../i18n/langContext';
-import { localizeSignalName } from '../../i18n/signalLabels';
+import { localizeSignalName, localizeSignalStockName } from '../../i18n/signalLabels';
 
 const SUMMARY_TYPES = {
   ipo:    { label: '공모주', labelEn: 'IPO', color: '#1b5e20', match: (ev) => ev._external === 'ipo' },
@@ -440,7 +440,7 @@ function DayAgendaDialog({
                     <Box sx={{ width: 3, alignSelf: 'stretch', minHeight: 36, borderRadius: 2, bgcolor: activeCatInfo?.color || '#e65100', mr: 1.5, flexShrink: 0 }} />
                     <Box sx={{ flex: 1, minWidth: 0 }}>
                       <Typography fontWeight={700} fontSize="0.9rem" noWrap>
-                        {row?.name || row?.code || displayTitle(ev)}
+                        {localizeSignalStockName(row, lang) || displayTitle(ev)}
                       </Typography>
                       {indicators.map((line, i) => (
                         <Typography key={`${i}-${line}`} variant="caption" color="text.secondary" sx={{ display: 'block', lineHeight: 1.45 }}>

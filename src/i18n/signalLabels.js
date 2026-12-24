@@ -86,9 +86,43 @@ export function localizeSignalItemName(signalType, signalName, lang = 'ko') {
   if (name) {
     const nameEn = SIGNAL_NAME_EN[name] || (name.includes('눌림목') ? SIGNAL_TYPE_EN.PRICE_ACTION_ENTRY_LONG : null);
     if (nameEn) return nameEn;
+    if (/[\uac00-\ud7a3]/.test(name)) {
+      return type && !/[\uac00-\ud7a3]/.test(type) ? type : 'Signal';
+    }
     return name;
   }
   return type;
+}
+
+const KR_RE = /[\uac00-\ud7a3]/;
+const US_INDEX_NAME_EN = {
+  SPY: 'S&P 500',
+  QQQ: 'Nasdaq 100',
+};
+
+/**
+ * 시그널 종목명을 영어 화면에서는 영문으로 표시한다.
+ * - 이미 영문이면 그대로
+ * - 코인(CRYPTO_*)은 마켓 코드에서 티커 추출(KRW-ETH → ETH)
+ * - US 지수 ETF(SPY/QQQ)는 지수 영문명
+ * - 그 밖에 한글 종목명(QQQ '나스닥100' 등)은 종목 코드로 대체
+ */
+export function localizeSignalStockName(row, lang = 'ko') {
+  const name = String(row?.name ?? '').trim();
+  const code = String(row?.code ?? '').trim();
+  if (lang !== 'en') return name || code;
+  if (name && !KR_RE.test(name)) return name;
+  const market = String(row?.market ?? '').trim();
+  if (market.startsWith('CRYPTO_')) {
+    const ticker = code.replace(/^KRW-/i, '') || market.slice('CRYPTO_'.length);
+    return ticker || name;
+  }
+  const codeUpper = code.toUpperCase();
+  if (US_INDEX_NAME_EN[codeUpper] && (market === 'SP500' || market === 'NASDAQ')) {
+    return US_INDEX_NAME_EN[codeUpper];
+  }
+  if (code) return code;
+  return name && !KR_RE.test(name) ? name : '';
 }
 
 /** 시그널 이름이 이미 매핑됐는지 확인 (검색용 원문 유지 목적) */

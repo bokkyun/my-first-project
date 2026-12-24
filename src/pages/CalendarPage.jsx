@@ -219,10 +219,14 @@ function CalendarPage() {
   const [snack, setSnack] = useState({ open: false, msg: '', severity: 'success' });
 
   const { events, createEvent, updateEvent, deleteEvent } = useEvents(user?.id, visibleGroupIds);
-  const { events: aptSplyList, error: aptSplyError } = useRebAptSplyEvents(showAptSply, viewRange);
-  const { events: ipoList, error: ipoError } = useDartIpoEvents(showIpo, viewRange);
-  /** 국내 실적발표(잠정실적 공시)는 한국어 모드에서만 표시 — 영어 모드는 미국 실적만 */
-  const showKrEarnings = showDartPeriodic && lang !== 'en';
+  /** 한국 전용 데이터(청약·공모·국내 실적·국내 매수시그널)는 한국어 모드에서만 표시 — 영어 모드는 미국·코인 위주 */
+  const isKoMode = lang !== 'en';
+  const showAptSplyActive = showAptSply && isKoMode;
+  const showIpoActive = showIpo && isKoMode;
+  const showKrEarnings = showDartPeriodic && isKoMode;
+  const showKrBuySignalsActive = showBuySignals && isKoMode;
+  const { events: aptSplyList, error: aptSplyError } = useRebAptSplyEvents(showAptSplyActive, viewRange);
+  const { events: ipoList, error: ipoError } = useDartIpoEvents(showIpoActive, viewRange);
   const { events: dartPeriodicList, error: dartPeriodicError } = useDartPeriodicReports(showKrEarnings, viewRange);
   const { events: usEarningsList, error: usEarningsError } = useUsEarnings(showUsEarnings, viewRange);
   const {
@@ -230,12 +234,12 @@ function CalendarPage() {
     loading: fredLoading,
     error: fredError,
     syncFromFred,
-  } = useFredEconomicEvents(showFred, viewRange, user?.id ?? null);
+  } = useFredEconomicEvents(showFred, viewRange, user?.id ?? null, lang);
   const {
     events: bokCalendarEvents,
     loading: bokLoading,
     error: bokError,
-  } = useBokEconomicEvents(showBok, viewRange);
+  } = useBokEconomicEvents(showBok, viewRange, lang);
   const enabledSignalTypes = useMemo(
     () => Object.entries(signalTypeFilters)
       .filter(([, checked]) => checked)
@@ -243,7 +247,7 @@ function CalendarPage() {
     [signalTypeFilters]
   );
   const { events: krSignalEvents, error: krSignalError } = useSignalEvents(
-    showBuySignals && calendarRangeReady, viewRange, enabledSignalTypes, KR_BUY_SIGNAL_MARKETS,
+    showKrBuySignalsActive && calendarRangeReady, viewRange, enabledSignalTypes, KR_BUY_SIGNAL_MARKETS,
   );
   const { events: usSignalEvents, error: usSignalError } = useSignalEvents(
     showUsBuySignals && calendarRangeReady, viewRange, enabledSignalTypes, US_BUY_SIGNAL_MARKETS,
@@ -251,11 +255,11 @@ function CalendarPage() {
   const { events: cryptoSignalEvents, error: cryptoSignalError } = useSignalEvents(
     showCryptoBuySignals && calendarRangeReady, viewRange, enabledSignalTypes, CRYPTO_MARKET_FILTER,
   );
-  const signalError = krSignalError || usSignalError || cryptoSignalError;
+  const signalError = (showKrBuySignalsActive ? krSignalError : null) || usSignalError || cryptoSignalError;
   const {
     stocks: todayHotSignalStocks,
     date: todayHotSignalDate,
-  } = useTodayHotSignalStocks({ minSignalCount: 3, limit: 8 });
+  } = useTodayHotSignalStocks({ minSignalCount: 3, limit: 8, lang });
   const {
     calendarEvents: expenseCalendarEvents,
     error: expenseError,
@@ -312,17 +316,17 @@ function CalendarPage() {
       list.push(...expenseCalendarEvents);
       list.push(...stockTradeCalendarEvents);
     }
-    if (showAptSply) list.push(...aptSplyList);
-    if (showIpo) list.push(...ipoList);
+    if (showAptSplyActive) list.push(...aptSplyList);
+    if (showIpoActive) list.push(...ipoList);
     if (showKrEarnings) list.push(...dartPeriodicList);
     if (showUsEarnings) list.push(...usEarningsList);
     if (showFred) list.push(...fredCalendarEvents);
     if (showBok) list.push(...bokCalendarEvents);
-    if (showBuySignals) list.push(...krSignalEvents);
+    if (showKrBuySignalsActive) list.push(...krSignalEvents);
     if (showUsBuySignals) list.push(...usSignalEvents);
     if (showCryptoBuySignals) list.push(...cryptoSignalEvents);
     return list;
-  }, [events, user?.id, expenseCalendarEvents, stockTradeCalendarEvents, aptSplyList, showAptSply, ipoList, showIpo, dartPeriodicList, showKrEarnings, usEarningsList, showUsEarnings, showFred, fredCalendarEvents, showBok, bokCalendarEvents, showBuySignals, krSignalEvents, showUsBuySignals, usSignalEvents, showCryptoBuySignals, cryptoSignalEvents]);
+  }, [events, user?.id, expenseCalendarEvents, stockTradeCalendarEvents, aptSplyList, showAptSplyActive, ipoList, showIpoActive, dartPeriodicList, showKrEarnings, usEarningsList, showUsEarnings, showFred, fredCalendarEvents, showBok, bokCalendarEvents, showKrBuySignalsActive, krSignalEvents, showUsBuySignals, usSignalEvents, showCryptoBuySignals, cryptoSignalEvents]);
 
   /** 표시 중인 뷰 구간에 속하는 일정만(월 뷰에서는 해당 월만, 전·익월 칸 제외) + 공모주·청약·실적은 날짜별 요약 */
   const calendarEventsForGrid = useMemo(() => {
@@ -577,16 +581,16 @@ function CalendarPage() {
   }, []);
 
   useEffect(() => {
-    if (showAptSply && aptSplyError) {
+    if (showAptSplyActive && aptSplyError) {
       setSnack({ open: true, msg: t(`청약 API: ${aptSplyError}`, `Subscriptions API: ${aptSplyError}`), severity: 'error' });
     }
-  }, [showAptSply, aptSplyError, t]);
+  }, [showAptSplyActive, aptSplyError, t]);
 
   useEffect(() => {
-    if (showIpo && ipoError) {
+    if (showIpoActive && ipoError) {
       setSnack({ open: true, msg: t(`공모(DART): ${ipoError}`, `IPO (DART): ${ipoError}`), severity: 'error' });
     }
-  }, [showIpo, ipoError, t]);
+  }, [showIpoActive, ipoError, t]);
 
   useEffect(() => {
     if (showKrEarnings && dartPeriodicError) {

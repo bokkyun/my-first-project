@@ -10,7 +10,7 @@ import {
 import { Close, TrendingUp, Speed, BarChart, AutoGraph } from '@mui/icons-material';
 import { buySignalMarketChipStyle, buySignalMarketLabel } from '../../constants/buySignalMarkets';
 import { useLang } from '../../i18n/langContext';
-import { localizeSignalItemName, localizeSignalCategory } from '../../i18n/signalLabels';
+import { localizeSignalItemName, localizeSignalCategory, localizeSignalStockName } from '../../i18n/signalLabels';
 
 const CATEGORY_CONFIG = {
   프라이스액션: {
@@ -119,7 +119,7 @@ function ExternalSignalEventDialog({ open, onClose, event }) {
 
         {/* 종목명 */}
         <Typography variant="h6" fontWeight={700} sx={{ color: '#fff', lineHeight: 1.2, mb: 0.5, pr: 3 }}>
-          {row.name || row.code}
+          {localizeSignalStockName(row, lang)}
         </Typography>
 
         {/* 신호명 — 병합 시 여러 줄 */}

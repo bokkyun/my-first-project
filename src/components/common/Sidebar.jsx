@@ -146,7 +146,7 @@ function Sidebar({
   /** 상단: 외부 일정 토글 — 내 일정만은 「새 그룹 생성」과 「내 그룹」·「전체」 사이 */
   const topFilterCheckboxes = (
     <>
-      {onShowAptSplyChange && (
+      {onShowAptSplyChange && lang !== 'en' && (
         <ListItem disablePadding sx={{ mb: 0.25 }}>
           <FormControlLabel
             sx={{ alignItems: 'center', m: 0 }}
@@ -164,7 +164,7 @@ function Sidebar({
           />
         </ListItem>
       )}
-      {onShowIpoChange && (
+      {onShowIpoChange && lang !== 'en' && (
         <ListItem disablePadding sx={{ mb: 0.25 }}>
           <FormControlLabel
             sx={{ alignItems: 'center', m: 0 }}
@@ -275,7 +275,7 @@ function Sidebar({
           />
         </ListItem>
       )}
-      {onShowBuySignalsChange && (
+      {onShowBuySignalsChange && lang !== 'en' && (
         <ListItem
           disablePadding
           sx={{ mb: 0.25, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}
@@ -309,9 +309,17 @@ function Sidebar({
         </ListItem>
       )}
       {onShowUsBuySignalsChange && (
-        <ListItem disablePadding sx={{ mb: 0.25 }}>
+        <ListItem
+          disablePadding
+          sx={{
+            mb: 0.25,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+          }}
+        >
           <FormControlLabel
-            sx={{ alignItems: 'flex-start', m: 0 }}
+            sx={{ alignItems: 'flex-start', m: 0, flex: 1, minWidth: 0 }}
             control={(
               <Checkbox
                 checked={showUsBuySignals}
@@ -331,6 +339,20 @@ function Sidebar({
               </Box>
             )}
           />
+          {lang === 'en' && (
+            <Tooltip title={t('매수 시그널 항목 설정', 'Buy signal settings')}>
+              <span>
+                <IconButton
+                  size="small"
+                  onClick={openSignalSettings}
+                  aria-label={t('매수 시그널 설정', 'Buy signal settings')}
+                  sx={{ ml: 0.5 }}
+                >
+                  <Settings sx={{ fontSize: 17 }} />
+                </IconButton>
+              </span>
+            </Tooltip>
+          )}
         </ListItem>
       )}
       {onShowCryptoBuySignalsChange && (
@@ -386,7 +408,7 @@ function Sidebar({
           <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.5, lineHeight: 1.5 }}>
             {t(
               '로그인하면 내 일정·팀 일정·알림·그룹 공유를 쓸 수 있어요. 비회원도 위 체크로 공모·청약·한국은행 등 참고 일정을 볼 수 있습니다.',
-              'Log in to use your own events, team events, alerts, and group sharing. Guests can also view reference events such as IPOs, subscriptions, and BOK data with the checks above.',
+              'Log in to use your own events, team events, alerts, and group sharing. Guests can also view reference events such as US macro data and BOK data with the checks above.',
             )}
           </Typography>
           <Button component={Link} to={withLang('/login', lang)} variant="contained" size="small" fullWidth sx={{ mb: 1, textTransform: 'none' }}>
@@ -572,12 +594,14 @@ function Sidebar({
         </DialogTitle>
         <DialogContent dividers>
           <List dense disablePadding>
+            {lang !== 'en' && (
             <ListItem disablePadding>
               <FormControlLabel
                 control={<Checkbox checked={settingsDraft.showBuySignals} onChange={(e) => updateSettingsDraft('showBuySignals', e.target.checked)} size="small" />}
                 label={<Typography variant="body2">{t('매수시그널(국내)', 'Buy signals (KR)')}</Typography>}
               />
             </ListItem>
+            )}
             <ListItem disablePadding>
               <FormControlLabel
                 control={<Checkbox checked={settingsDraft.showUsBuySignals} onChange={(e) => updateSettingsDraft('showUsBuySignals', e.target.checked)} size="small" />}
@@ -590,18 +614,22 @@ function Sidebar({
                 label={<Typography variant="body2">{t('매수시그널(코인) 업비트 주요코인', 'Buy signals (Crypto) Upbit top coins')}</Typography>}
               />
             </ListItem>
+            {lang !== 'en' && (
             <ListItem disablePadding>
               <FormControlLabel
                 control={<Checkbox checked={settingsDraft.showAptSply} onChange={(e) => updateSettingsDraft('showAptSply', e.target.checked)} size="small" />}
                 label={<Typography variant="body2">{t('아파트 청약·분양', 'Housing subscriptions')}</Typography>}
               />
             </ListItem>
+            )}
+            {lang !== 'en' && (
             <ListItem disablePadding>
               <FormControlLabel
                 control={<Checkbox checked={settingsDraft.showIpo} onChange={(e) => updateSettingsDraft('showIpo', e.target.checked)} size="small" />}
                 label={<Typography variant="body2">{t('공모주(공시 제출)', 'IPO (DART filings)')}</Typography>}
               />
             </ListItem>
+            )}
             {lang !== 'en' && (
             <ListItem disablePadding>
               <FormControlLabel

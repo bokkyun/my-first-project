@@ -1,6 +1,16 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '../lib/supabase';
 import { FOMC_MEETINGS, FOMC_CALENDAR_URL, fomcDecisionKst } from '../data/fomcSchedule';
+import {
+  ISM_TITLE_EN,
+  ISM_SOURCE_LABEL_EN,
+  FOMC_SOURCE_NAME_EN,
+  FOMC_SOURCE_LABEL_EN,
+  formatFomcMeetingDates,
+  formatReleaseTitle,
+  localizeFomcNote,
+  localizeFredSeriesTitle,
+} from '../i18n/eventLabels';
 
 /** 캘린더에 노출할 FRED 시리즈(sync-fred-releases 가 적재한 series_id 와 일치해야 함) */
 const TRACKED_FRED_SERIES = new Set([
@@ -33,19 +43,20 @@ function toYmd(d) {
   return `${y}-${m}-${day}`;
 }
 
-function mapFredRowToCalendarEvent(row) {
+function mapFredRowToCalendarEvent(row, lang = 'ko') {
+  const koBaseTitle = FRED_SERIES_TITLES[row.series_id]
+    || String(row.title || '').replace(/^미국\s+/u, '').trim();
   const normalizedRow = {
     ...row,
-    title: FRED_SERIES_TITLES[row.series_id] || String(row.title || '').replace(/^미국\s+/u, '').trim(),
+    title: lang === 'en'
+      ? localizeFredSeriesTitle(row.series_id, koBaseTitle, lang)
+      : koBaseTitle,
   };
   const ymd = row.release_date;
   const start = `${ymd}T00:00:00`;
   const endDt = new Date(`${ymd}T12:00:00`);
   endDt.setHours(23, 59, 59, 999);
-  const hasVal = row.actual_value != null && String(row.actual_value).trim() !== '';
-  const title = hasVal
-    ? `${normalizedRow.title}: ${row.actual_value}`
-    : `${normalizedRow.title} (발표예정)`;
+  const title = formatReleaseTitle(normalizedRow.title, row.actual_value, lang);
   return {
     id: `fred-${row.id}`,
     title,
@@ -68,7 +79,7 @@ function firstBusinessDay(year, monthIndex) {
   return d;
 }
 
-function buildIsmPmiEvents(viewRange) {
+function buildIsmPmiEvents(viewRange, lang = 'ko') {
   if (!viewRange?.start || !viewRange?.end) return [];
   const start = new Date(viewRange.start);
   start.setMonth(start.getMonth() - 1, 1);
@@ -85,30 +96,24 @@ function buildIsmPmiEvents(viewRange) {
     const ymd = toYmd(releaseDate);
     rows.push({
       id: `ism-pmi-${ymd}`,
-      title: 'ISM 제조업 PMI',
+      title: lang === 'en' ? ISM_TITLE_EN : 'ISM 제조업 PMI',
       release_date: ymd,
       status: 'scheduled',
       series_id: 'ISM_PMI',
       source_url: ISM_PMI_URL,
-      source_label: 'ISM 공식 PMI 자료',
+      source_label: lang === 'en' ? ISM_SOURCE_LABEL_EN : 'ISM 공식 PMI 자료',
       source_name: 'ISM',
     });
   }
 
-  return rows.map(mapFredRowToCalendarEvent);
-}
-
-function formatUsMeetingDates(start, end) {
-  const [, sm, sd] = start.split('-').map(Number);
-  const [, em, ed] = end.split('-').map(Number);
-  return sm === em ? `${sm}월 ${sd}~${ed}일` : `${sm}월 ${sd}일~${em}월 ${ed}일`;
+  return rows.map((row) => mapFredRowToCalendarEvent(row, lang));
 }
 
 /**
  * FOMC 금리 결정 발표일 (정적 일정, src/data/fomcSchedule.js)
  * 발표는 회의 둘째 날 미 동부 오후 2시 → 한국 시간 다음 날 새벽(3시 또는 4시)이라 한국 날짜로 표시
  */
-function buildFomcEvents(viewRange) {
+function buildFomcEvents(viewRange, lang = 'ko') {
   if (!viewRange?.start || !viewRange?.end) return [];
   const pad = (d, days) => {
     const x = new Date(d);
@@ -123,18 +128,21 @@ function buildFomcEvents(viewRange) {
     .map((m) => ({ ...m, ...fomcDecisionKst(m.end) }))
     .filter((m) => m.kstYmd >= from && m.kstYmd <= to)
     .map((m) => {
-      const baseTitle = m.sep ? 'FOMC 금리 결정 · 점도표' : 'FOMC 금리 결정';
+      const baseTitle = m.sep
+        ? (lang === 'en' ? 'FOMC Rate Decision · Dot Plot' : 'FOMC 금리 결정 · 점도표')
+        : (lang === 'en' ? 'FOMC Rate Decision' : 'FOMC 금리 결정');
+      const titleWithTime = lang === 'en' ? baseTitle : `${baseTitle} (새벽 ${m.kstHour}시)`;
       const event = mapFredRowToCalendarEvent({
         id: `fomc-${m.end}`,
-        title: `${baseTitle} (새벽 ${m.kstHour}시)`,
+        title: titleWithTime,
         release_date: m.kstYmd,
         status: m.kstYmd <= today ? 'released' : 'scheduled',
         series_id: 'FOMC',
         source_url: FOMC_CALENDAR_URL,
-        source_label: 'FOMC 회의 일정 (연준)',
-        source_name: '미국 연방준비제도 (FOMC)',
-        meeting_dates: `미국 현지 ${formatUsMeetingDates(m.start, m.end)}${m.sep ? ' · 경제전망(SEP) 발표 동반' : ''}`,
-        meeting_note: m.note || null,
+        source_label: lang === 'en' ? FOMC_SOURCE_LABEL_EN : 'FOMC 회의 일정 (연준)',
+        source_name: lang === 'en' ? FOMC_SOURCE_NAME_EN : '미국 연방준비제도 (FOMC)',
+        meeting_dates: formatFomcMeetingDates(m.start, m.end, m.sep, lang),
+        meeting_note: localizeFomcNote(m.note || null, lang),
       });
       return { ...event, title: event._fredRow.title, color: '#c62828' };
     });
@@ -147,7 +155,7 @@ function buildFomcEvents(viewRange) {
  * @param {{ start: Date, end: Date }|null} viewRange
  * @param {string|null} userId — 비로그인 시 조회 안 함(RLS)
  */
-export function useFredEconomicEvents(enabled, viewRange, userId) {
+export function useFredEconomicEvents(enabled, viewRange, userId, lang = 'ko') {
   const [rawRows, setRawRows] = useState([]);
   const [loading, setLoading] = useState(false);
   const [fetchError, setFetchError] = useState(null);
@@ -211,9 +219,13 @@ export function useFredEconomicEvents(enabled, viewRange, userId) {
       if (row.series_id === 'PPIFID' && ppiSaDates.has(row.release_date)) return false;
       return true;
     });
-    const fredEvents = deduped.map(mapFredRowToCalendarEvent);
-    return [...fredEvents, ...buildIsmPmiEvents(viewRange), ...buildFomcEvents(viewRange)];
-  }, [rawRows, enabled, viewRange]);
+    const fredEvents = deduped.map((row) => mapFredRowToCalendarEvent(row, lang));
+    return [
+      ...fredEvents,
+      ...buildIsmPmiEvents(viewRange, lang),
+      ...buildFomcEvents(viewRange, lang),
+    ];
+  }, [rawRows, enabled, viewRange, lang]);
 
   const syncFromFred = useCallback(async () => {
     const { data: { session } } = await supabase.auth.getSession();

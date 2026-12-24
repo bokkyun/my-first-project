@@ -7,6 +7,7 @@ import {
 import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import { useLang } from '../../i18n/langContext';
 import { localizeSignalItemName } from '../../i18n/signalLabels';
+import { buySignalMarketLabel } from '../../constants/buySignalMarkets';
 
 function formatKoreanDate(ymd, lang = 'ko') {
   const fallback = lang === 'en' ? 'Today' : '오늘';
@@ -75,7 +76,7 @@ function TodayHotSignalBanner({ stocks, date }) {
               size="small"
               color="warning"
               variant="outlined"
-              label={`${stock.name}${stock.market ? ` · ${stock.market}` : ''} ${stock.signalCount}${t('개', lang === 'en' ? ' signals' : '개')}`}
+              label={`${stock.name}${stock.market ? ` · ${buySignalMarketLabel(stock.market, lang)}` : ''} ${stock.signalCount}${t('개', ' signals')}`}
               title={signalPreview(stock.signals, lang)}
               sx={{
                 bgcolor: 'rgba(255,255,255,0.72)',

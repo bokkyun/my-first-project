@@ -16,7 +16,7 @@ import {
 import SearchIcon from '@mui/icons-material/Search';
 import { eventPassesSidebarCalendarFilters } from '../../utils/calendarEventFilters';
 import { useLang } from '../../i18n/langContext';
-import { localizeSignalCategory, localizeSignalItemName } from '../../i18n/signalLabels';
+import { localizeSignalCategory, localizeSignalItemName, localizeSignalStockName } from '../../i18n/signalLabels';
 
 function formatEventDateLine(ev, lang = 'ko') {
   if (!ev?.starts_at) return '';
@@ -33,7 +33,7 @@ function formatEventDateLine(ev, lang = 'ko') {
 function displayEventTitle(ev, lang = 'ko') {
   if (lang === 'en' && ev?._external === 'signal' && ev._signalRow) {
     const row = ev._signalRow;
-    const stock = row.name || row.code;
+    const stock = localizeSignalStockName(row, 'en');
     const prefix = String(row.market || '').startsWith('CRYPTO_') ? '🪙 ' : (['SP500', 'NASDAQ'].includes(String(row.market || '').trim()) ? '🇺🇸 ' : '');
     const category = localizeSignalCategory(row.signal_category || '시그널', 'en');
     const multi = Array.isArray(ev._signalMergedRows) && ev._signalMergedRows.length > 1;
