@@ -6,6 +6,7 @@ import {
   TextField, InputAdornment, IconButton, Alert,
 } from '@mui/material';
 import { Circle, AdminPanelSettings, Lock, Visibility, VisibilityOff } from '@mui/icons-material';
+import { useLang } from '../../i18n/langContext';
 
 /**
  * 그룹 정보 다이얼로그 - 멤버 목록 확인 및 그룹 탈퇴
@@ -24,6 +25,7 @@ import { Circle, AdminPanelSettings, Lock, Visibility, VisibilityOff } from '@mu
  * <GroupInfoDialog open={open} onClose={fn} group={group} onFetchMembers={fn} onLeave={fn} onDelete={fn} onChangeAdmin={fn} onChangePassword={fn} />
  */
 function GroupInfoDialog({ open, onClose, group, onFetchMembers, onLeave, onDelete, onChangeAdmin, onChangePassword }) {
+  const { t } = useLang();
   const [members, setMembers] = useState([]);
   const [loading, setLoading] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
@@ -81,7 +83,7 @@ function GroupInfoDialog({ open, onClose, group, onFetchMembers, onLeave, onDele
         || lower.includes('violates row-level');
       setLeaveError(
         looksLikeRls
-          ? '권한이 없어 탈퇴할 수 없습니다. Supabase에서 group_members DELETE 정책을 확인해 주세요.'
+          ? t('권한이 없어 탈퇴할 수 없습니다. Supabase에서 group_members DELETE 정책을 확인해 주세요.', 'You do not have permission to leave. Check the group_members DELETE policy in Supabase.')
           : msg,
       );
       return;
@@ -109,7 +111,7 @@ function GroupInfoDialog({ open, onClose, group, onFetchMembers, onLeave, onDele
         || lower.includes('violates row-level');
       setDeleteError(
         looksLikeRls
-          ? '권한이 없어 삭제할 수 없습니다. Supabase RLS 정책을 확인해 주세요.'
+          ? t('권한이 없어 삭제할 수 없습니다. Supabase RLS 정책을 확인해 주세요.', 'You do not have permission to delete. Check the Supabase RLS policies.')
           : msg,
       );
       return;
@@ -144,9 +146,9 @@ function GroupInfoDialog({ open, onClose, group, onFetchMembers, onLeave, onDele
   const nonAdminMembers = members.filter((m) => m.role !== 'admin');
 
   const roleLabel = (role) => {
-    if (role === 'admin') return '관리자';
-    if (role === 'readonly') return '읽기 전용';
-    return '일반 멤버';
+    if (role === 'admin') return t('관리자', 'Admin');
+    if (role === 'readonly') return t('읽기 전용', 'Read-only');
+    return t('일반 멤버', 'Member');
   };
 
   if (!group) return null;
@@ -173,7 +175,7 @@ function GroupInfoDialog({ open, onClose, group, onFetchMembers, onLeave, onDele
 
       <DialogContent sx={{ pt: 2, pb: 1 }}>
         <Typography variant="subtitle2" fontWeight={700} color="text.secondary" gutterBottom>
-          멤버 {!loading && `(${members.length}명)`}
+          {t('멤버', 'Members')} {!loading && t(`(${members.length}명)`, `(${members.length})`)}
         </Typography>
 
         {loading ? (
@@ -198,7 +200,7 @@ function GroupInfoDialog({ open, onClose, group, onFetchMembers, onLeave, onDele
                 </Avatar>
                 <Box sx={{ flex: 1, minWidth: 0 }}>
                   <Typography variant="body2" fontWeight={500} noWrap>
-                    {member.nickname || member.email || '알 수 없음'}
+                    {member.nickname || member.email || t('알 수 없음', 'Unknown')}
                   </Typography>
                 </Box>
                 <Chip
@@ -229,7 +231,7 @@ function GroupInfoDialog({ open, onClose, group, onFetchMembers, onLeave, onDele
                     onClick={() => { setChangeAdminOpen(true); setNewAdminId(''); }}
                     sx={{ borderRadius: 2 }}
                   >
-                    관리자 변경
+                    {t('관리자 변경', 'Change Admin')}
                   </Button>
                 )}
                 {onChangePassword && (
@@ -240,7 +242,7 @@ function GroupInfoDialog({ open, onClose, group, onFetchMembers, onLeave, onDele
                     onClick={() => { setChangePwOpen(true); setNewPw(''); setShowNewPw(false); }}
                     sx={{ borderRadius: 2 }}
                   >
-                    비밀번호 변경
+                    {t('비밀번호 변경', 'Change Password')}
                   </Button>
                 )}
                 {!loading && members.length === 1 && (
@@ -251,7 +253,7 @@ function GroupInfoDialog({ open, onClose, group, onFetchMembers, onLeave, onDele
                     onClick={() => { setLeaveError(''); setConfirmLeave(true); }}
                     sx={{ borderRadius: 2 }}
                   >
-                    그룹 탈퇴
+                    {t('그룹 탈퇴', 'Leave Group')}
                   </Button>
                 )}
                 <Button
@@ -261,7 +263,7 @@ function GroupInfoDialog({ open, onClose, group, onFetchMembers, onLeave, onDele
                   onClick={() => setConfirmDelete(true)}
                   sx={{ borderRadius: 2 }}
                 >
-                  그룹 삭제
+                  {t('그룹 삭제', 'Delete Group')}
                 </Button>
                 {!loading && nonAdminMembers.length > 0 && (
                   <Typography
@@ -270,7 +272,7 @@ function GroupInfoDialog({ open, onClose, group, onFetchMembers, onLeave, onDele
                     color='text.secondary'
                     sx={{ width: '100%', flexBasis: '100%', lineHeight: 1.4 }}
                   >
-                    멤버가 있는 동안 관리자는 나갈 수 없습니다. 먼저「관리자 변경」으로 다른 멤버에게 넘긴 뒤, 일반 멤버처럼「그룹 탈퇴」를 이용해 주세요.
+                    {t('멤버가 있는 동안 관리자는 나갈 수 없습니다. 먼저「관리자 변경」으로 다른 멤버에게 넘긴 뒤, 일반 멤버처럼「그룹 탈퇴」를 이용해 주세요.', 'The admin cannot leave while other members remain. Use "Change Admin" to hand the role to another member first, then use "Leave Group" like a regular member.')}
                   </Typography>
                 )}
               </>
@@ -282,12 +284,12 @@ function GroupInfoDialog({ open, onClose, group, onFetchMembers, onLeave, onDele
                 onClick={() => setConfirmLeave(true)}
                 sx={{ borderRadius: 2 }}
               >
-                그룹 탈퇴
+                {t('그룹 탈퇴', 'Leave Group')}
               </Button>
             )}
             <Box sx={{ flex: 1 }} />
             <Button onClick={onClose} variant='outlined' sx={{ borderRadius: 2 }}>
-              닫기
+              {t('닫기', 'Close')}
             </Button>
           </>
         )}
@@ -301,14 +303,14 @@ function GroupInfoDialog({ open, onClose, group, onFetchMembers, onLeave, onDele
             ) : null}
             <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
               <Typography variant='body2' color='error.main' sx={{ flex: 1, minWidth: 200 }}>
-                정말 탈퇴하시겠습니까?
+                {t('정말 탈퇴하시겠습니까?', 'Are you sure you want to leave?')}
               </Typography>
               <Button
                 onClick={() => { setConfirmLeave(false); setLeaveError(''); }}
                 variant='outlined'
                 sx={{ borderRadius: 2 }}
               >
-                취소
+                {t('취소', 'Cancel')}
               </Button>
               <Button
                 onClick={handleLeave}
@@ -317,7 +319,7 @@ function GroupInfoDialog({ open, onClose, group, onFetchMembers, onLeave, onDele
                 disabled={leaving}
                 sx={{ borderRadius: 2 }}
               >
-                {leaving ? <CircularProgress size={16} color='inherit' /> : '탈퇴'}
+                {leaving ? <CircularProgress size={16} color='inherit' /> : t('탈퇴', 'Leave')}
               </Button>
             </Box>
           </Box>
@@ -332,14 +334,14 @@ function GroupInfoDialog({ open, onClose, group, onFetchMembers, onLeave, onDele
             ) : null}
             <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
               <Typography variant='body2' color='error.main' sx={{ flex: 1, minWidth: 200 }}>
-                그룹을 삭제하면 복구할 수 없습니다.
+                {t('그룹을 삭제하면 복구할 수 없습니다.', 'Deleting the group cannot be undone.')}
               </Typography>
               <Button
                 onClick={() => { setConfirmDelete(false); setDeleteError(''); }}
                 variant='outlined'
                 sx={{ borderRadius: 2 }}
               >
-                취소
+                {t('취소', 'Cancel')}
               </Button>
               <Button
                 onClick={handleDelete}
@@ -348,7 +350,7 @@ function GroupInfoDialog({ open, onClose, group, onFetchMembers, onLeave, onDele
                 disabled={deleting}
                 sx={{ borderRadius: 2 }}
               >
-                {deleting ? <CircularProgress size={16} color='inherit' /> : '삭제'}
+                {deleting ? <CircularProgress size={16} color='inherit' /> : t('삭제', 'Delete')}
               </Button>
             </Box>
           </Box>
@@ -357,25 +359,25 @@ function GroupInfoDialog({ open, onClose, group, onFetchMembers, onLeave, onDele
         {changeAdminOpen && (
           <Box sx={{ width: '100%' }}>
             <Typography variant='body2' color='text.secondary' sx={{ mb: 1 }}>
-              새 관리자를 선택하면 현재 관리자 권한이 이전됩니다.
+              {t('새 관리자를 선택하면 현재 관리자 권한이 이전됩니다.', 'Selecting a new admin transfers the admin role.')}
             </Typography>
             <FormControl fullWidth size='small' sx={{ mb: 1.5 }}>
-              <InputLabel>새 관리자 선택</InputLabel>
+              <InputLabel>{t('새 관리자 선택', 'Select new admin')}</InputLabel>
               <Select
                 value={newAdminId}
                 onChange={(e) => setNewAdminId(e.target.value)}
-                label='새 관리자 선택'
+                label={t('새 관리자 선택', 'Select new admin')}
               >
                 {nonAdminMembers.map((m) => (
                   <MenuItem key={m.id} value={m.id}>
-                    {m.nickname || m.email || '알 수 없음'}
+                    {m.nickname || m.email || t('알 수 없음', 'Unknown')}
                   </MenuItem>
                 ))}
               </Select>
             </FormControl>
             <Box sx={{ display: 'flex', gap: 1, justifyContent: 'flex-end' }}>
               <Button onClick={() => setChangeAdminOpen(false)} variant='outlined' size='small' sx={{ borderRadius: 2 }}>
-                취소
+                {t('취소', 'Cancel')}
               </Button>
               <Button
                 onClick={handleChangeAdmin}
@@ -384,7 +386,7 @@ function GroupInfoDialog({ open, onClose, group, onFetchMembers, onLeave, onDele
                 disabled={!newAdminId || changingAdmin}
                 sx={{ borderRadius: 2 }}
               >
-                {changingAdmin ? <CircularProgress size={16} color='inherit' /> : '변경'}
+                {changingAdmin ? <CircularProgress size={16} color='inherit' /> : t('변경', 'Change')}
               </Button>
             </Box>
           </Box>
@@ -393,12 +395,12 @@ function GroupInfoDialog({ open, onClose, group, onFetchMembers, onLeave, onDele
         {changePwOpen && (
           <Box sx={{ width: '100%' }}>
             <Typography variant='body2' color='text.secondary' sx={{ mb: 1.5 }}>
-              새 비밀번호를 입력하세요. 변경 후 가입 시 새 비밀번호가 적용됩니다.
+              {t('새 비밀번호를 입력하세요. 변경 후 가입 시 새 비밀번호가 적용됩니다.', 'Enter a new password. New members will use it to join.')}
             </Typography>
             <TextField
               fullWidth
               size='small'
-              label='새 비밀번호'
+              label={t('새 비밀번호', 'New password')}
               type={showNewPw ? 'text' : 'password'}
               value={newPw}
               onChange={(e) => setNewPw(e.target.value)}
@@ -418,7 +420,7 @@ function GroupInfoDialog({ open, onClose, group, onFetchMembers, onLeave, onDele
             />
             <Box sx={{ display: 'flex', gap: 1, justifyContent: 'flex-end' }}>
               <Button onClick={() => setChangePwOpen(false)} variant='outlined' size='small' sx={{ borderRadius: 2 }}>
-                취소
+                {t('취소', 'Cancel')}
               </Button>
               <Button
                 onClick={handleChangePassword}
@@ -427,7 +429,7 @@ function GroupInfoDialog({ open, onClose, group, onFetchMembers, onLeave, onDele
                 disabled={!newPw.trim() || changingPw}
                 sx={{ borderRadius: 2 }}
               >
-                {changingPw ? <CircularProgress size={16} color='inherit' /> : '변경'}
+                {changingPw ? <CircularProgress size={16} color='inherit' /> : t('변경', 'Change')}
               </Button>
             </Box>
           </Box>

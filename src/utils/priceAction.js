@@ -425,7 +425,7 @@ export const BULL_FLAG_PARAMS = {
  * 반환: { status, statusLabel, poleStartIdx, poleEndIdx, poleGainPct, upperLine, lowerLine, breakoutPrice, targetPrice }
  *   (목표가 = 돌파 기준선 + 깃대 상승폭)
  */
-export function detectBullFlag(candles, currency = 'KRW') {
+export function detectBullFlag(candles, currency = 'KRW', lang = 'ko') {
   const P = BULL_FLAG_PARAMS;
   const list = (candles || []).filter(isValidCandle);
   const n = list.length;
@@ -554,7 +554,9 @@ export function detectBullFlag(candles, currency = 'KRW') {
 
     return {
       status,
-      statusLabel: status === 'breakout' ? '🚩 상승 깃발 돌파' : '🚩 상승 깃발 수렴 중',
+      statusLabel: status === 'breakout'
+        ? (lang === 'en' ? '🚩 Bull flag breakout' : '🚩 상승 깃발 돌파')
+        : (lang === 'en' ? '🚩 Bull flag forming' : '🚩 상승 깃발 수렴 중'),
       poleStartIdx: poleStart,
       poleEndIdx: poleEnd,
       poleGainPct: Math.round(gainPct * 10) / 10,
@@ -743,8 +745,9 @@ export function shiftAnalysis(analysis, offset) {
 /**
  * 전체 자동 분석
  */
-export function analyzePriceAction(candles, { currency: rawCurrency = 'KRW' } = {}) {
+export function analyzePriceAction(candles, { currency: rawCurrency = 'KRW', lang = 'ko' } = {}) {
   const currency = normalizeCurrency(rawCurrency);
+  const en = lang === 'en';
   const list = (candles || []).filter(isValidCandle);
   const n = list.length;
   if (n < 20) return null;
@@ -768,11 +771,13 @@ export function analyzePriceAction(candles, { currency: rawCurrency = 'KRW' } = 
     if (lastHigh.index > lastLow.index && currentPrice > lastHigh.price) trend = 'up';
     else if (lastLow.index > lastHigh.index && currentPrice < lastLow.price) trend = 'down';
   }
-  const trendLabel = trend === 'up' ? '상승 추세' : trend === 'down' ? '하락 추세' : '박스권';
+  const trendLabel = en
+    ? (trend === 'up' ? 'Uptrend' : trend === 'down' ? 'Downtrend' : 'Range')
+    : (trend === 'up' ? '상승 추세' : trend === 'down' ? '하락 추세' : '박스권');
 
   const channel = buildChannel(list, pivots, trend);
   let bos = detectBos(list, pivots);
-  const bullFlag = detectBullFlag(list, currency);
+  const bullFlag = detectBullFlag(list, currency, lang);
 
   // ── 돌파 거래량 확인: 돌파가 완료되면 돌파 봉 거래량 ÷ 직전 20봉 평균 ──
   // 돌파 전(대기) 상태에서는 volumeCheck = null
@@ -841,7 +846,7 @@ export function analyzePriceAction(candles, { currency: rawCurrency = 'KRW' } = 
       endIndex: n - 1,
       lowIndex: lowIdx,
       confirmed: true,
-      label: '매수 추천 구간',
+      label: en ? 'Pullback Buy Zone' : '매수 추천 구간',
     };
   } else if (fib) {
     // BOS 대기 중에는 진입 구간이 아니라 '관심 구간'으로만 보여줌
@@ -863,7 +868,7 @@ export function analyzePriceAction(candles, { currency: rawCurrency = 'KRW' } = 
       endIndex: n - 1,
       lowIndex: lowIdx,
       confirmed: false,
-      label: '관심 구간',
+      label: en ? 'Watch Zone' : '관심 구간',
     };
   }
 
@@ -970,22 +975,23 @@ export function formatUsd(value) {
   return `${sign}$${formatPriceNumber(Math.abs(value), 'USD')}`;
 }
 
-/** 통화에 맞는 가격 표시 (KRW: 195,400원 · USD: $195.40) */
-export function formatPrice(value, currency = 'KRW') {
+/** 통화에 맞는 가격 표시 (KRW: 195,400원 · EN KRW: ₩195,400 · USD: $195.40) */
+export function formatPrice(value, currency = 'KRW', lang = 'ko') {
   if (!Number.isFinite(value)) return '-';
   if (normalizeCurrency(currency) === 'USD') return formatUsd(value);
+  if (lang === 'en') return `₩${formatPriceNumber(value, 'KRW')}`;
   return `${formatPriceNumber(value, 'KRW')}원`;
 }
 
 /** 부호를 붙인 가격 (예: +1,200원 · -$1.20 · +$2.35) */
-export function formatSignedPrice(value, currency = 'KRW') {
+export function formatSignedPrice(value, currency = 'KRW', lang = 'ko') {
   if (!Number.isFinite(value)) return '-';
   const sign = value > 0 ? '+' : value < 0 ? '-' : '';
-  return `${sign}${formatPrice(Math.abs(value), currency)}`;
+  return `${sign}${formatPrice(Math.abs(value), currency, lang)}`;
 }
 
-export function formatWon(value) {
-  return formatPrice(value, 'KRW');
+export function formatWon(value, lang = 'ko') {
+  return formatPrice(value, 'KRW', lang);
 }
 
 /** 거래량 배수 표시: 소수 둘째 자리까지 반올림하고 끝의 0은 뺀다 (1.49 / 1.8 / 0.6) */
@@ -1004,27 +1010,44 @@ export function formatRatio(value) {
  * 차트를 처음 보는 사람도 바로 이해하는 한 줄 보는 법.
  * 저항선 = 돌파 기준선(BOS), 박스 = 매수 추천 구간(눌림목 · 돌파 후 되돌림 진입 구간)
  */
-export function buildViewGuide(analysis) {
+export function buildViewGuide(analysis, lang = 'ko') {
+  const en = lang === 'en';
   const bos = analysis?.bos || null;
   const entry = analysis?.entry || null;
   const volumeCheck = analysis?.volumeCheck || null;
   const waiting = bos ? !bos.broken : Boolean(entry && !entry.confirmed);
   const overlapFvg = (analysis?.fvgs || []).find((f) => f.overlapsEntry);
-  const fvgHighlight = overlapFvg ? ' · ✨ FVG(페어 밸류 갭)가 눌림목 구간과 겹침 — 더 좋은 자리' : '';
+  const fvgHighlight = overlapFvg
+    ? (en
+      ? ' · ✨ FVG (Fair Value Gap) overlaps the pullback zone — better spot'
+      : ' · ✨ FVG(페어 밸류 갭)가 눌림목 구간과 겹침 — 더 좋은 자리')
+    : '';
   if (waiting) {
-    return `💡 보는 법: 아직 저항선 돌파 전이라 대기 중 — 저항선을 돌파한 뒤 매수 추천 구간(눌림목)으로 내려오면 매수${fvgHighlight}`;
+    return en
+      ? `💡 How to read: Waiting for a resistance breakout — after the breakout, buy when price pulls back into the pullback buy zone${fvgHighlight}`
+      : `💡 보는 법: 아직 저항선 돌파 전이라 대기 중 — 저항선을 돌파한 뒤 매수 추천 구간(눌림목)으로 내려오면 매수${fvgHighlight}`;
   }
   // 돌파 완료: 거래량 조건 한 줄 (돌파 봉 거래량이 20일 평균의 1.5배 이상이어야 신호로 인정)
   let volumeNote;
   if (volumeCheck && Number.isFinite(volumeCheck.ratio)) {
-    const ratioText = `20일 평균의 ${formatVolumeRatio(volumeCheck.ratio)}배`;
+    const ratioText = en
+      ? `${formatVolumeRatio(volumeCheck.ratio)}x the 20-day average`
+      : `20일 평균의 ${formatVolumeRatio(volumeCheck.ratio)}배`;
     volumeNote = volumeCheck.ok
-      ? `돌파 거래량 ${ratioText} ✓ — 돌파할 때 거래량이 20일 평균의 ${BREAKOUT_VOLUME_MIN_RATIO}배 이상이어야 신호로 인정`
-      : `⚠️ 돌파 거래량이 ${ratioText}로 부족 — 돌파할 때 거래량이 20일 평균의 ${BREAKOUT_VOLUME_MIN_RATIO}배 이상이어야 신호로 인정`;
+      ? (en
+        ? `Breakout volume ${ratioText} ✓ — volume must be at least ${BREAKOUT_VOLUME_MIN_RATIO}x the 20-day average to count as a signal`
+        : `돌파 거래량 ${ratioText} ✓ — 돌파할 때 거래량이 20일 평균의 ${BREAKOUT_VOLUME_MIN_RATIO}배 이상이어야 신호로 인정`)
+      : (en
+        ? `⚠️ Breakout volume is only ${ratioText} — volume must be at least ${BREAKOUT_VOLUME_MIN_RATIO}x the 20-day average to count as a signal`
+        : `⚠️ 돌파 거래량이 ${ratioText}로 부족 — 돌파할 때 거래량이 20일 평균의 ${BREAKOUT_VOLUME_MIN_RATIO}배 이상이어야 신호로 인정`);
   } else {
-    volumeNote = `돌파할 때 거래량이 20일 평균의 ${BREAKOUT_VOLUME_MIN_RATIO}배 이상이어야 신호로 인정`;
+    volumeNote = en
+      ? `Volume at breakout must be at least ${BREAKOUT_VOLUME_MIN_RATIO}x the 20-day average to count as a signal`
+      : `돌파할 때 거래량이 20일 평균의 ${BREAKOUT_VOLUME_MIN_RATIO}배 이상이어야 신호로 인정`;
   }
-  return `💡 보는 법: 저항선을 뚫고 올라간 뒤 → 매수 추천 구간(눌림목)으로 내려올 때 매수 · ${volumeNote}${fvgHighlight}`;
+  return en
+    ? `💡 How to read: After breaking above resistance → buy on the pullback into the pullback buy zone · ${volumeNote}${fvgHighlight}`
+    : `💡 보는 법: 저항선을 뚫고 올라간 뒤 → 매수 추천 구간(눌림목)으로 내려올 때 매수 · ${volumeNote}${fvgHighlight}`;
 }
 
 // ── Entry Long(되돌림 진입 구간) 판정 ──

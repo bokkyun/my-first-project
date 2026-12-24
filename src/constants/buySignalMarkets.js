@@ -38,14 +38,15 @@ export function isIndividualBuySignalMarket() {
   return false;
 }
 
-export function buySignalMarketLabel(market) {
+export function buySignalMarketLabel(market, lang = 'ko') {
   const m = String(market || '').trim();
+  const en = lang === 'en';
   if (m === US_SP500_MARKET) return 'S&P500';
-  if (m === US_NASDAQ_MARKET) return '나스닥';
-  if (isCryptoBuySignalMarket(m)) return cryptoSymbolFromMarket(m) || '코인';
+  if (m === US_NASDAQ_MARKET) return en ? 'NASDAQ' : '나스닥';
+  if (isCryptoBuySignalMarket(m)) return cryptoSymbolFromMarket(m) || (en ? 'Crypto' : '코인');
   if (m === 'KOSPI') return 'KOSPI';
   if (m === 'KOSDAQ') return 'KOSDAQ';
-  return m || '시장미상';
+  return m || (en ? 'Unknown market' : '시장미상');
 }
 
 const CRYPTO_CHIP_STYLES = {

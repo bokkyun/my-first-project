@@ -8,6 +8,7 @@ import {
   normalizeCurrency,
 } from '../../utils/priceAction';
 import { boxesOverlap, pickColumnRight, stackLabels } from '../../utils/chartLabels';
+import { useLang } from '../../i18n/langContext';
 
 /**
  * 캔들차트 + 프라이스 액션 오버레이 (Canvas)
@@ -77,8 +78,14 @@ function fmtPrice(v, currency = 'KRW') {
   return formatPriceNumber(v, 'KRW');
 }
 
-function fmtVolume(v) {
+function fmtVolume(v, lang = 'ko') {
   if (!Number.isFinite(v)) return '-';
+  if (lang === 'en') {
+    if (v >= 1000000000) return `${(v / 1000000000).toFixed(1)}B`;
+    if (v >= 1000000) return `${(v / 1000000).toFixed(1)}M`;
+    if (v >= 1000) return `${(v / 1000).toFixed(v >= 100000 ? 0 : 1)}K`;
+    return Math.round(v).toLocaleString('en-US');
+  }
   if (v >= 100000000) return `${(v / 100000000).toFixed(1)}억`;
   if (v >= 10000) return `${(v / 10000).toFixed(v >= 1000000 ? 0 : 1)}만`;
   return Math.round(v).toLocaleString('ko-KR');
@@ -158,6 +165,7 @@ function CandleChart({
   height = 460,
   currency = 'KRW',
 }) {
+  const { lang, t } = useLang();
   const wrapRef = useRef(null);
   const canvasRef = useRef(null);
   const layoutRef = useRef(null);
@@ -367,7 +375,7 @@ function CandleChart({
     ctx.stroke();
     ctx.fillStyle = COLORS.text;
     ctx.textAlign = 'left';
-    ctx.fillText('거래량', plotLeft + 4, volTop + 7);
+    ctx.fillText(t('거래량', 'Volume'), plotLeft + 4, volTop + 7);
 
     const pillBoxes = [];
     const drawPill = (x, y, text, bg, fg = '#fff', align = 'left', font = `700 10px ${FONT_FAMILY}`) => {
@@ -789,7 +797,11 @@ function CandleChart({
           if (tpOn && (level.ratio === FIB_TARGET_FROM || level.ratio === FIB_TARGET_TO)) continue;
           if (W < 420 && !level.isTarget && !tpOn) continue; // TP 모드에서는 좁은 화면에서도 기준선(0·0.786·1) 이름표를 숨긴다
           if (W < 420 && tpOn) continue; // 좁은 화면 익절 모드: 가격 이름표는 매수가·손절가·1~3차 익절만
-          const name = level.ratio === FIB_TARGET_FROM ? '1차 익절 목표 ' : level.ratio === FIB_TARGET_TO ? '2차 익절 목표 ' : `${fmtRatioLabel(level.ratio)} · `;
+          const name = level.ratio === FIB_TARGET_FROM
+            ? t('1차 익절 목표 ', 'TP1 ')
+            : level.ratio === FIB_TARGET_TO
+              ? t('2차 익절 목표 ', 'TP2 ')
+              : `${fmtRatioLabel(level.ratio)} · `;
           labelItems.push({
             price: level.price,
             text: `${name}${fp(level.price)}`,
@@ -820,11 +832,13 @@ function CandleChart({
           // 돌파 완료 시 거래량 배수도 짧게 붙인다 (좁은 화면은 공간이 없어 생략 — 요약 패널에 표시)
           const volCheck = bos.broken ? (analysis.volumeCheck || null) : null;
           const volSuffix = volCheck && Number.isFinite(volCheck.ratio) && W >= 420
-            ? ` · 거래량 ${formatVolumeRatio(volCheck.ratio)}배 ${volCheck.ok ? '✓' : '⚠️'}`
+            ? (lang === 'en'
+              ? ` · Vol ${formatVolumeRatio(volCheck.ratio)}x ${volCheck.ok ? '✓' : '⚠️'}`
+              : ` · 거래량 ${formatVolumeRatio(volCheck.ratio)}배 ${volCheck.ok ? '✓' : '⚠️'}`)
             : '';
           labelItems.push({
             price: bos.level,
-            text: `${bos.broken ? '돌파 완료' : '돌파 시 매입검토'} ${fp(bos.level)}${volSuffix}`,
+            text: `${bos.broken ? t('돌파 완료', 'Breakout Confirmed') : t('돌파 시 매입검토', 'Buy on Breakout')} ${fp(bos.level)}${volSuffix}`,
             color: COLORS.bos,
             bg: COLORS.bos,
             fg: '#1f2937',
@@ -839,7 +853,7 @@ function CandleChart({
           drawHLine(lineFrom, tpPlan.entry, TP_COLORS.entry, { dash: [3, 3], width: 1.2 });
           labelItems.push({
             price: tpPlan.entry,
-            text: `매수가 ${fp(tpPlan.entry)}`,
+            text: `${t('매수가', 'Entry')} ${fp(tpPlan.entry)}`,
             color: TP_COLORS.entry,
             bg: TP_COLORS.entry,
             fg: '#fff',
@@ -850,7 +864,7 @@ function CandleChart({
           drawHLine(lineFrom, tpPlan.sl, TP_COLORS.sl, { dash: [4, 4], width: 1.2 });
           labelItems.push({
             price: tpPlan.sl,
-            text: `손절가 ${fp(tpPlan.sl)}`,
+            text: `${t('손절가', 'Stop Loss')} ${fp(tpPlan.sl)}`,
             color: TP_COLORS.sl,
             bg: TP_COLORS.sl,
             fg: '#fff',
@@ -858,9 +872,9 @@ function CandleChart({
           });
         }
         for (const [price, label, color] of [
-          [tpPlan.tp1, '1차 익절', TP_COLORS.tp1],
-          [tpPlan.tp2, '2차 익절', TP_COLORS.tp2],
-          [tpPlan.tp3, '3차 익절', TP_COLORS.tp3],
+          [tpPlan.tp1, t('1차 익절', 'TP1'), TP_COLORS.tp1],
+          [tpPlan.tp2, t('2차 익절', 'TP2'), TP_COLORS.tp2],
+          [tpPlan.tp3, t('3차 익절', 'TP3'), TP_COLORS.tp3],
         ]) {
           if (!Number.isFinite(price)) continue;
           labelItems.push({
@@ -887,7 +901,7 @@ function CandleChart({
           drawHLine(entry ? Math.max(0, entry.startIndex) : count - 1, stop, COLORS.stop, { dash: [4, 4], width: 1.2 });
           labelItems.push({
             price: stop,
-            text: `손절가 ${fp(stop)}`,
+            text: `${t('손절가', 'Stop Loss')} ${fp(stop)}`,
             color: COLORS.stop,
             bg: COLORS.stop,
             fg: '#450a0a',
@@ -905,7 +919,7 @@ function CandleChart({
         drawPillClear(
           xAt(chStart),
           clamp(chY, priceTop + 9, priceBottom - 9),
-          '추세 채널',
+          t('추세 채널', 'Trend Channel'),
           'rgba(11, 18, 32, 0.78)',
           'rgba(96, 165, 250, 0.95)',
         );
@@ -916,7 +930,7 @@ function CandleChart({
         drawPillClear(
           plotRight - 4,
           plotTop + 13,
-          isBreakout ? '🚩 상승 깃발 돌파' : '🚩 상승 깃발 수렴',
+          isBreakout ? t('🚩 상승 깃발 돌파', '🚩 Bull Flag Breakout') : t('🚩 상승 깃발 수렴', '🚩 Bull Flag Forming'),
           isBreakout ? '#0891b2' : 'rgba(14, 116, 144, 0.94)',
           '#fff',
           'right',
@@ -960,7 +974,7 @@ function CandleChart({
             ctx.fillStyle = TP_COLORS.buyText;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText('매수', x, clamp(above ? y - 10 : y + 11, plotTop + 6, priceBottom - 6));
+            ctx.fillText(t('매수', 'Buy'), x, clamp(above ? y - 10 : y + 11, plotTop + 6, priceBottom - 6));
             ctx.restore();
             lastBuyTextX = x;
           }
@@ -968,10 +982,10 @@ function CandleChart({
         const hits = [];
         for (const s of visibleSignals) {
           for (const [key, label, color] of [
-            ['tp1Index', '1차익절', TP_COLORS.tp1],
-            ['tp2Index', '2차익절', TP_COLORS.tp2],
-            ['tp3Index', '3차익절', TP_COLORS.tp3],
-            ['slIndex', '손절', TP_COLORS.sl],
+            ['tp1Index', t('1차익절', 'TP1'), TP_COLORS.tp1],
+            ['tp2Index', t('2차익절', 'TP2'), TP_COLORS.tp2],
+            ['tp3Index', t('3차익절', 'TP3'), TP_COLORS.tp3],
+            ['slIndex', t('손절', 'SL'), TP_COLORS.sl],
           ]) {
             const hi = s[key];
             if (hi != null && hi >= 0 && hi < count) hits.push({ idx: hi, label, color });
@@ -1001,7 +1015,7 @@ function CandleChart({
         if (bottomY < priceTop - 4 || topY > priceBottom + 4) continue;
         const isOverlap = Boolean(f.overlapsEntry);
         const isBull = f.direction === 'bullish';
-        const text = `FVG${isBull ? '' : '↓'} ${fp(f.low)}~${fp(f.high)}${isOverlap ? ' · 겹침' : ''}`;
+        const text = `FVG${isBull ? '' : '↓'} ${fp(f.low)}~${fp(f.high)}${isOverlap ? t(' · 겹침', ' · overlap') : ''}`;
         const bg = isOverlap ? COLORS.fvgOverlap : isBull ? 'rgba(190, 24, 93, 0.92)' : 'rgba(71, 85, 105, 0.92)';
         const fg = isOverlap ? '#422006' : '#fff';
         // 갭 박스 안쪽 왼편(생성 봉 부근)에 둔다 — 박스 안은 비어 있는 가격 공백이라 캔들을 덜 가린다
@@ -1014,13 +1028,13 @@ function CandleChart({
     // ── 수동 드로잉 라벨 ──
     for (const d of drawings) {
       if (d.type === 'bos') {
-        drawPillClear(plotRight - 4, yAt(d.price) - 12, '매입 돌파 기준선', COLORS.bos, '#1f2937', 'right');
+        drawPillClear(plotRight - 4, yAt(d.price) - 12, t('매입 돌파 기준선', 'Breakout Line'), COLORS.bos, '#1f2937', 'right');
       } else if (d.type === 'zone') {
         const left = Math.min(xAt(d.p1.i), xAt(d.p2.i));
         const top = Math.min(yAt(d.p1.price), yAt(d.p2.price));
         const bottom = Math.max(yAt(d.p1.price), yAt(d.p2.price));
         const py = top - 10 > plotTop + 8 ? top - 10 : Math.min(bottom + 10, priceBottom - 8);
-        drawPillClear(clamp(left, plotLeft, plotRight) + 3, py, '매수 추천 구간', COLORS.entry, '#fff', 'left');
+        drawPillClear(clamp(left, plotLeft, plotRight) + 3, py, t('매수 추천 구간', 'Pullback Buy Zone'), COLORS.entry, '#fff', 'left');
       } else if (d.type === 'fib') {
         const low = Math.min(d.p1.price, d.p2.price);
         const high = Math.max(d.p1.price, d.p2.price);
@@ -1042,7 +1056,7 @@ function CandleChart({
         const low = Math.min(draftPoints[0].price, hover.price);
         const high = Math.max(draftPoints[0].price, hover.price);
         if (high > low) {
-          drawPill(plotLeft + 4, plotTop + 12, `피보나치 0 ~ 1.414 (${fp(low)} → ${fp(high)})`, 'rgba(15, 23, 42, 0.9)', '#e2e8f0', 'left', `700 10px ${FONT_FAMILY}`);
+          drawPill(plotLeft + 4, plotTop + 12, `${t('피보나치', 'Fibonacci')} 0 ~ 1.414 (${fp(low)} → ${fp(high)})`, 'rgba(15, 23, 42, 0.9)', '#e2e8f0', 'left', `700 10px ${FONT_FAMILY}`);
         }
       }
     }
@@ -1098,10 +1112,10 @@ function CandleChart({
       x += ctx.measureText(dateStr).width + 8;
       ctx.font = `10.5px ${FONT_FAMILY}`;
       const items = [
-        ['시', focus.open, null],
-        ['고', focus.high, null],
-        ['저', focus.low, null],
-        ['종', focus.close, focusChange >= 0 ? COLORS.up : COLORS.down],
+        [t('시', 'O'), focus.open, null],
+        [t('고', 'H'), focus.high, null],
+        [t('저', 'L'), focus.low, null],
+        [t('종', 'C'), focus.close, focusChange >= 0 ? COLORS.up : COLORS.down],
       ];
       for (const [k, v, color] of items) {
         const txt = `${k} ${fp(v)}`;
@@ -1116,7 +1130,7 @@ function CandleChart({
         ctx.fillText(pctText, x, 14);
         x += ctx.measureText(pctText).width + 8;
       }
-      const volText = `량 ${fmtVolume(focus.volume)}`;
+      const volText = `${t('량', 'Vol')} ${fmtVolume(focus.volume, lang)}`;
       if (W >= 480 && x + ctx.measureText(volText).width < plotRight - 2) {
         ctx.fillStyle = COLORS.text;
         ctx.fillText(volText, x, 14);
@@ -1281,7 +1295,7 @@ function CandleChart({
       <canvas
         ref={canvasRef}
         role="img"
-        aria-label="일봉 캔들차트와 프라이스 액션 분석 오버레이"
+        aria-label={t('일봉 캔들차트와 프라이스 액션 분석 오버레이', 'Daily candlestick chart with price action analysis overlays')}
         style={{
           width: '100%',
           height: '100%',

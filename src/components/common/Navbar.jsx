@@ -12,6 +12,9 @@ import {
 } from '@mui/icons-material';
 import { useAuth } from '../../hooks/useAuth';
 import { getAuthDisplayName, getDisplayEmail, getAvatarLetter } from '../../utils/profileDisplay';
+import { useLang } from '../../i18n/langContext';
+import { withLang } from '../../i18n/lang';
+import LangToggle from './LangToggle';
 
 /**
  * 전체 상단 네비게이션 바
@@ -23,9 +26,16 @@ import { getAuthDisplayName, getDisplayEmail, getAvatarLetter } from '../../util
  * Example usage:
  * <Navbar profile={profile} onMenuClick={fn} />
  */
-function Navbar({ profile, onMenuClick }) {
+function Navbar({ profile, onMenuClick, showLangToggle = false }) {
   const navigate = useNavigate();
   const { user, signOut, loading, signInWithGoogle } = useAuth();
+  const { lang, t } = useLang();
+  /** 데스크톱 헤더 언어 토글 (모바일은 캘린더 상단 버튼 줄의 토글을 쓴다) */
+  const desktopLangToggle = showLangToggle ? (
+    <Box sx={{ display: { xs: 'none', md: 'inline-flex' }, flexShrink: 0 }}>
+      <LangToggle />
+    </Box>
+  ) : null;
   const [anchorEl, setAnchorEl] = useState(null);
   const [googleLoading, setGoogleLoading] = useState(false);
   const theme = useTheme();
@@ -34,12 +44,12 @@ function Navbar({ profile, onMenuClick }) {
   const handleMenuOpen = (e) => setAnchorEl(e.currentTarget);
   const handleMenuClose = () => setAnchorEl(null);
 
-  const goHome = () => navigate('/');
+  const goHome = () => navigate(withLang('/', lang));
 
   const handleSignOut = async () => {
     handleMenuClose();
     await signOut();
-    navigate('/');
+    navigate(withLang('/', lang));
   };
 
   const handleGoogleLogin = async () => {
@@ -87,11 +97,13 @@ function Navbar({ profile, onMenuClick }) {
 
           <Box sx={{ flex: 1 }} />
 
-          <Button component={Link} to="/intro" color="inherit" size="small" sx={{ fontWeight: 600, textTransform: 'none' }}>
-            소개
+          {desktopLangToggle}
+
+          <Button component={Link} to={withLang('/intro', lang)} color="inherit" size="small" sx={{ fontWeight: 600, textTransform: 'none' }}>
+            {t('소개', 'About')}
           </Button>
-          <Button component={Link} to="/login" variant="outlined" size="small" sx={{ borderRadius: 2 }}>
-            로그인
+          <Button component={Link} to={withLang('/login', lang)} variant="outlined" size="small" sx={{ borderRadius: 2 }}>
+            {t('로그인', 'Log in')}
           </Button>
           <Button
             variant="outlined"
@@ -116,10 +128,10 @@ function Navbar({ profile, onMenuClick }) {
               )
             }
           >
-            google로 로그인하기
+            {t('google로 로그인하기', 'Sign in with Google')}
           </Button>
-          <Button component={Link} to="/signup" variant="contained" size="small" sx={{ borderRadius: 2 }}>
-            회원가입
+          <Button component={Link} to={withLang('/signup', lang)} variant="contained" size="small" sx={{ borderRadius: 2 }}>
+            {t('회원가입', 'Sign up')}
           </Button>
         </Toolbar>
       </AppBar>
@@ -142,7 +154,9 @@ function Navbar({ profile, onMenuClick }) {
 
         <Box sx={{ flex: 1 }} />
 
-        <Tooltip title="알림">
+        {desktopLangToggle}
+
+        <Tooltip title={t('알림', 'Notifications')}>
           <IconButton>
             <Badge badgeContent={0} color="error">
               <Notifications />
@@ -150,13 +164,13 @@ function Navbar({ profile, onMenuClick }) {
           </IconButton>
         </Tooltip>
 
-        <Tooltip title="로그아웃">
+        <Tooltip title={t('로그아웃', 'Log out')}>
           <IconButton onClick={handleSignOut} sx={{ color: 'error.main' }}>
             <Logout />
           </IconButton>
         </Tooltip>
 
-        <Tooltip title="프로필">
+        <Tooltip title={t('프로필', 'Profile')}>
           <IconButton onClick={handleMenuOpen}>
             <Avatar sx={{ width: 32, height: 32, bgcolor: 'primary.main', fontSize: '0.9rem' }}>
               {avatarLetter}
@@ -174,7 +188,7 @@ function Navbar({ profile, onMenuClick }) {
         >
           <Box sx={{ px: 2, py: 1 }}>
             <Box component="span" sx={{ display: 'block', fontWeight: 600, fontSize: '0.875rem' }}>
-              {displayName || '프로필'}
+              {displayName || t('프로필', 'Profile')}
             </Box>
             <Box component="span" sx={{ display: 'block', fontSize: '0.75rem', color: 'text.secondary' }}>
               {displayEmail}
@@ -183,25 +197,25 @@ function Navbar({ profile, onMenuClick }) {
           <Divider />
           <MenuItem onClick={() => { handleMenuClose(); navigate('/groups/create'); }}>
             <ListItemIcon><GroupAdd fontSize="small" /></ListItemIcon>
-            그룹 생성
+            {t('그룹 생성', 'Create Group')}
           </MenuItem>
           <MenuItem onClick={() => { handleMenuClose(); navigate('/groups/join'); }}>
             <ListItemIcon><PersonAdd fontSize="small" /></ListItemIcon>
-            그룹 가입
+            {t('그룹 가입', 'Join Group')}
           </MenuItem>
           <Divider />
           <MenuItem onClick={() => { handleMenuClose(); navigate('/expenses'); }}>
             <ListItemIcon><Receipt fontSize="small" /></ListItemIcon>
-            영수증 등록
+            {t('영수증 등록', 'Add Receipt')}
           </MenuItem>
           <Divider />
           <MenuItem onClick={() => { handleMenuClose(); navigate('/profile'); }}>
             <ListItemIcon><Settings fontSize="small" /></ListItemIcon>
-            프로필 설정
+            {t('프로필 설정', 'Profile Settings')}
           </MenuItem>
           <MenuItem onClick={handleSignOut} sx={{ color: 'error.main' }}>
             <ListItemIcon><Logout fontSize="small" color="error" /></ListItemIcon>
-            로그아웃
+            {t('로그아웃', 'Log out')}
           </MenuItem>
         </Menu>
       </Toolbar>

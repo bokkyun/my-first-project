@@ -8,6 +8,7 @@ import {
 } from '@mui/icons-material';
 import CoffeeEventSection from './CoffeeEventSection';
 import { isCoffeeEvent, memoTextForForm } from '../../utils/eventCoffee';
+import { useLang } from '../../i18n/langContext';
 
 const RECURRENCE_LABELS = {
   none: '',
@@ -16,6 +17,15 @@ const RECURRENCE_LABELS = {
   monthly: '매월 반복',
   yearly: '매년 반복',
   custom: '사용자 정의 반복',
+};
+
+const RECURRENCE_LABELS_EN = {
+  none: '',
+  daily: 'Repeats daily',
+  weekly: 'Repeats weekly',
+  monthly: 'Repeats monthly',
+  yearly: 'Repeats yearly',
+  custom: 'Custom repeat',
 };
 
 /**
@@ -38,7 +48,9 @@ const RECURRENCE_LABELS = {
 function EventDetailDialog({ open, onClose, onEdit, onDelete, event, groups, currentUserId, adminGroupIds = [], onShowMessage }) {
   const theme = useTheme();
   const isNarrow = useMediaQuery(theme.breakpoints.down('sm'));
+  const { lang, t } = useLang();
   if (!event) return null;
+  const recurrenceLabels = lang === 'en' ? RECURRENCE_LABELS_EN : RECURRENCE_LABELS;
   const isCoffee = isCoffeeEvent(event);
 
   const isOwner = event.creator_id === currentUserId;
@@ -46,9 +58,10 @@ function EventDetailDialog({ open, onClose, onEdit, onDelete, event, groups, cur
   const canEdit = isOwner || isGroupAdmin;
   const eventColor = event.color || '#1976d2';
 
+  const loc = lang === 'en' ? 'en-US' : 'ko-KR';
   const formatDate = (iso) => {
     if (!iso) return '';
-    return new Date(iso).toLocaleString('ko-KR', {
+    return new Date(iso).toLocaleString(loc, {
       year: 'numeric', month: 'long', day: 'numeric',
       hour: '2-digit', minute: '2-digit',
     });
@@ -56,7 +69,7 @@ function EventDetailDialog({ open, onClose, onEdit, onDelete, event, groups, cur
 
   const formatDateOnly = (iso) => {
     if (!iso) return '';
-    return new Date(iso).toLocaleDateString('ko-KR', {
+    return new Date(iso).toLocaleDateString(loc, {
       year: 'numeric', month: 'long', day: 'numeric',
     });
   };
@@ -89,7 +102,7 @@ function EventDetailDialog({ open, onClose, onEdit, onDelete, event, groups, cur
             {isCoffee && (
               <Chip
                 size="small"
-                label="커피 주문 이벤트"
+                label={t('커피 주문 이벤트', 'Coffee Order Event')}
                 sx={{ mt: 0.5, bgcolor: 'primary.50', color: 'primary.main', fontWeight: 600 }}
               />
             )}
@@ -132,7 +145,7 @@ function EventDetailDialog({ open, onClose, onEdit, onDelete, event, groups, cur
         {event.recurrence_type && event.recurrence_type !== 'none' && (
           <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
             <Repeat fontSize="small" color="action" />
-            <Typography variant="body2">{RECURRENCE_LABELS[event.recurrence_type]}</Typography>
+            <Typography variant="body2">{recurrenceLabels[event.recurrence_type]}</Typography>
           </Box>
         )}
 
@@ -174,7 +187,7 @@ function EventDetailDialog({ open, onClose, onEdit, onDelete, event, groups, cur
           <>
             <Divider />
             <Box>
-              <Typography variant="caption" color="text.secondary" gutterBottom>공개 그룹</Typography>
+              <Typography variant="caption" color="text.secondary" gutterBottom>{t('공개 그룹', 'Shared groups')}</Typography>
               <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', mt: 0.5 }}>
                 {sharedGroups.map((g) => (
                   <Chip
@@ -210,7 +223,7 @@ function EventDetailDialog({ open, onClose, onEdit, onDelete, event, groups, cur
             onClick={() => { onDelete(event.id); onClose(); }}
             sx={{ borderRadius: 2 }}
           >
-            삭제
+            {t('삭제', 'Delete')}
           </Button>
           <Button
             startIcon={<Edit />}
@@ -218,7 +231,7 @@ function EventDetailDialog({ open, onClose, onEdit, onDelete, event, groups, cur
             onClick={() => { onEdit(event); onClose(); }}
             sx={{ borderRadius: 2 }}
           >
-            수정
+            {t('수정', 'Edit')}
           </Button>
         </DialogActions>
       )}

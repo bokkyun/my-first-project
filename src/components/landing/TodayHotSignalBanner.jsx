@@ -5,21 +5,34 @@ import {
   Typography,
 } from '@mui/material';
 import TrendingUpIcon from '@mui/icons-material/TrendingUp';
+import { useLang } from '../../i18n/langContext';
+import { localizeSignalItemName } from '../../i18n/signalLabels';
 
-function formatKoreanDate(ymd) {
-  if (!ymd || typeof ymd !== 'string') return '오늘';
+function formatKoreanDate(ymd, lang = 'ko') {
+  const fallback = lang === 'en' ? 'Today' : '오늘';
+  if (!ymd || typeof ymd !== 'string') return fallback;
   const [, month, day] = ymd.split('-');
-  if (!month || !day) return '오늘';
+  if (!month || !day) return fallback;
+  if (lang === 'en') {
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return `${months[Number(month) - 1] || month} ${Number(day)}`;
+  }
   return `${Number(month)}월 ${Number(day)}일`;
 }
 
-function signalPreview(signals) {
-  const names = (signals || []).map((signal) => signal.name || signal.type).filter(Boolean);
+function signalPreview(signals, lang = 'ko') {
+  const names = (signals || [])
+    .map((signal) => (lang === 'en'
+      ? localizeSignalItemName(signal.type, signal.name, 'en')
+      : (signal.name || signal.type)))
+    .filter(Boolean);
   if (names.length <= 2) return names.join(', ');
+  if (lang === 'en') return `${names.slice(0, 2).join(', ')} +${names.length - 2} more`;
   return `${names.slice(0, 2).join(', ')} 외 ${names.length - 2}개`;
 }
 
 function TodayHotSignalBanner({ stocks, date }) {
+  const { lang, t } = useLang();
   if (!Array.isArray(stocks) || stocks.length === 0) return null;
 
   return (
@@ -45,7 +58,7 @@ function TodayHotSignalBanner({ stocks, date }) {
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexShrink: 0 }}>
           <TrendingUpIcon color="warning" fontSize="small" />
           <Typography variant="subtitle2" fontWeight={800} color="warning.dark">
-            {formatKoreanDate(date)} 매수 시그널 3개 이상
+            {formatKoreanDate(date, lang)} {t('매수 시그널 3개 이상', '· 3+ buy signals')}
           </Typography>
         </Box>
 
@@ -62,8 +75,8 @@ function TodayHotSignalBanner({ stocks, date }) {
               size="small"
               color="warning"
               variant="outlined"
-              label={`${stock.name}${stock.market ? ` · ${stock.market}` : ''} ${stock.signalCount}개`}
-              title={signalPreview(stock.signals)}
+              label={`${stock.name}${stock.market ? ` · ${stock.market}` : ''} ${stock.signalCount}${t('개', lang === 'en' ? ' signals' : '개')}`}
+              title={signalPreview(stock.signals, lang)}
               sx={{
                 bgcolor: 'rgba(255,255,255,0.72)',
                 fontWeight: 700,
@@ -83,7 +96,7 @@ function TodayHotSignalBanner({ stocks, date }) {
         color="text.secondary"
         sx={{ display: 'block', mt: 0.75, lineHeight: 1.35 }}
       >
-        {stocks.slice(0, 3).map((stock) => `${stock.name}: ${signalPreview(stock.signals)}`).join(' / ')}
+        {stocks.slice(0, 3).map((stock) => `${stock.name}: ${signalPreview(stock.signals, lang)}`).join(' / ')}
       </Typography>
     </Paper>
   );

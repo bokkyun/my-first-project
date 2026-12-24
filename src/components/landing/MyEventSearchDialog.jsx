@@ -15,17 +15,32 @@ import {
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 import { eventPassesSidebarCalendarFilters } from '../../utils/calendarEventFilters';
+import { useLang } from '../../i18n/langContext';
+import { localizeSignalCategory, localizeSignalItemName } from '../../i18n/signalLabels';
 
-function formatEventDateLine(ev) {
+function formatEventDateLine(ev, lang = 'ko') {
   if (!ev?.starts_at) return '';
   const d = new Date(ev.starts_at);
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
-  if (ev.is_all_day) return `${y}-${m}-${day} (종일)`;
+  if (ev.is_all_day) return `${y}-${m}-${day} ${lang === 'en' ? '(All day)' : '(종일)'}`;
   const hh = String(d.getHours()).padStart(2, '0');
   const mm = String(d.getMinutes()).padStart(2, '0');
   return `${y}-${m}-${day} ${hh}:${mm}`;
+}
+
+function displayEventTitle(ev, lang = 'ko') {
+  if (lang === 'en' && ev?._external === 'signal' && ev._signalRow) {
+    const row = ev._signalRow;
+    const stock = row.name || row.code;
+    const prefix = String(row.market || '').startsWith('CRYPTO_') ? '🪙 ' : (['SP500', 'NASDAQ'].includes(String(row.market || '').trim()) ? '🇺🇸 ' : '');
+    const category = localizeSignalCategory(row.signal_category || '시그널', 'en');
+    const multi = Array.isArray(ev._signalMergedRows) && ev._signalMergedRows.length > 1;
+    const signalName = multi ? '' : ` ${localizeSignalItemName(row.signal_type, row.signal_name, 'en')}`;
+    return `${prefix}[${category}] ${stock}${signalName}`;
+  }
+  return ev.title || (lang === 'en' ? '(Untitled)' : '(제목 없음)');
 }
 
 /** 제목·장소·메모 외에 공모·청약·시그널 등 원시 필드 일부를 합쳐 검색에 사용 */
@@ -83,6 +98,7 @@ export default function MyEventSearchDialog({
   onlyMySchedules = false,
   onPickEvent,
 }) {
+  const { lang, t } = useLang();
   const [q, setQ] = useState('');
 
   useEffect(() => {
@@ -113,17 +129,20 @@ export default function MyEventSearchDialog({
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="my-event-search-title">
       <DialogTitle id="my-event-search-title">
-        일정 검색
+        {t('일정 검색', 'Search Events')}
       </DialogTitle>
       <DialogContent sx={{ pt: 1 }}>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-          내 일정·그룹 공유 일정뿐 아니라, 사이드바에서 켜 둔 청약·공모주·실적·거시지표·매수 시그널 등도 검색합니다. 다른 그룹에만 공유된 타인 일정은 목록에 포함되지 않습니다. 검색 대상 데이터는 현재 캘린더가 불러온 기간 안에 한정됩니다.
+          {t(
+            '내 일정·그룹 공유 일정뿐 아니라, 사이드바에서 켜 둔 청약·공모주·실적·거시지표·매수 시그널 등도 검색합니다. 다른 그룹에만 공유된 타인 일정은 목록에 포함되지 않습니다. 검색 대상 데이터는 현재 캘린더가 불러온 기간 안에 한정됩니다.',
+            'Searches your events, group-shared events, and the subscriptions, IPOs, earnings, macro data, and buy signals enabled in the sidebar. Events shared only with other groups are excluded. Search covers only the period loaded in the calendar.',
+          )}
         </Typography>
         <TextField
           autoFocus
           fullWidth
           size="small"
-          placeholder="제목·기업명·지역·종목코드 등 검색"
+          placeholder={t('제목·기업명·지역·종목코드 등 검색', 'Search title, company, region, ticker...')}
           value={q}
           onChange={(e) => setQ(e.target.value)}
           slotProps={{
@@ -139,30 +158,30 @@ export default function MyEventSearchDialog({
         />
         {!q.trim() ? (
           <Typography variant="body2" color="text.secondary" sx={{ py: 2 }}>
-            검색어를 입력하면 목록이 표시됩니다.
+            {t('검색어를 입력하면 목록이 표시됩니다.', 'Type a keyword to see results.')}
           </Typography>
         ) : results.length === 0 ? (
           <Typography variant="body2" color="text.secondary" sx={{ py: 2 }}>
-            일치하는 일정이 없습니다.
+            {t('일치하는 일정이 없습니다.', 'No matching events.')}
           </Typography>
         ) : (
           <List dense disablePadding sx={{ maxHeight: { xs: '50vh', sm: 360 }, overflow: 'auto' }}>
             {results.map((ev) => (
               <ListItemButton key={ev.id} onClick={() => handlePick(ev)} alignItems="flex-start">
                 <ListItemText
-                  primary={ev.title || '(제목 없음)'}
+                  primary={displayEventTitle(ev, lang)}
                   secondary={
                     <Box component="span" sx={{ display: 'block' }}>
                       <Typography component="span" variant="caption" color="text.secondary" display="block">
-                        {formatEventDateLine(ev)}
+                        {formatEventDateLine(ev, lang)}
                         {ev.location ? ` · ${ev.location}` : ''}
-                        {ev._external === 'reb-apt' || ev._external === 'reb-odcloud' ? ' · 청약' : null}
-                        {ev._external === 'ipo' ? ' · 공모' : null}
-                        {ev._external === 'dart-report' ? ' · 공시' : null}
-                        {ev._external === 'fred' || ev._external === 'bok' ? ' · 거시' : null}
-                        {ev._external === 'signal' ? ' · 시그널' : null}
+                        {ev._external === 'reb-apt' || ev._external === 'reb-odcloud' ? ` · ${t('청약', 'Subscription')}` : null}
+                        {ev._external === 'ipo' ? ` · ${t('공모', 'IPO')}` : null}
+                        {ev._external === 'dart-report' ? ` · ${t('공시', 'Filing')}` : null}
+                        {ev._external === 'fred' || ev._external === 'bok' ? ` · ${t('거시', 'Macro')}` : null}
+                        {ev._external === 'signal' ? ` · ${t('시그널', 'Signal')}` : null}
                         {ev.creator_id && ev.creator_id !== userId ? (
-                          ` · 공유${ev.creatorNickname ? ` · ${ev.creatorNickname}` : ''}`
+                          ` · ${t('공유', 'Shared')}${ev.creatorNickname ? ` · ${ev.creatorNickname}` : ''}`
                         ) : null}
                       </Typography>
                     </Box>
@@ -175,7 +194,7 @@ export default function MyEventSearchDialog({
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>
         <Button onClick={onClose} color="inherit">
-          닫기
+          {t('닫기', 'Close')}
         </Button>
       </DialogActions>
     </Dialog>

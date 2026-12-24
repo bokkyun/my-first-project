@@ -21,69 +21,78 @@ import {
   isKrBuySignalMarket,
   isUsBuySignalMarket,
 } from '../../constants/buySignalMarkets';
+import { useLang } from '../../i18n/langContext';
+import { localizeSignalName } from '../../i18n/signalLabels';
 
 const SUMMARY_TYPES = {
-  ipo:    { label: '공모주',     color: '#1b5e20', match: (ev) => ev._external === 'ipo' },
-  apt:    { label: '아파트청약', color: '#0d47a1', match: (ev) => ev._external === 'reb-apt' || ev._external === 'reb-odcloud' },
-  dart:   { label: '실적발표',   color: '#1565c0', match: (ev) => ev._external === 'dart-report' },
+  ipo:    { label: '공모주', labelEn: 'IPO', color: '#1b5e20', match: (ev) => ev._external === 'ipo' },
+  apt:    { label: '아파트청약', labelEn: 'Subscriptions', color: '#0d47a1', match: (ev) => ev._external === 'reb-apt' || ev._external === 'reb-odcloud' },
+  dart:   { label: '실적발표', labelEn: 'Earnings', color: '#1565c0', match: (ev) => ev._external === 'dart-report' },
   signal: {
     label: '매수신호',
+    labelEn: 'Buy signals',
     color: '#e65100',
     match: (ev) => ev._external === 'signal' && isKrBuySignalMarket(ev._signalRow?.market),
   },
   us: {
     label: '🇺🇸 시그널',
+    labelEn: '🇺🇸 Signals',
     color: '#283593',
     match: (ev) => ev._external === 'signal' && isUsBuySignalMarket(ev._signalRow?.market),
   },
   crypto: {
     label: '코인',
+    labelEn: 'Crypto',
     color: '#f7931a',
     match: (ev) => ev._external === 'signal' && isCryptoBuySignalMarket(ev._signalRow?.market),
   },
   expense: {
     label: '지출',
+    labelEn: 'Expenses',
     color: '#c62828',
     match: (ev) => ev._external === 'expense',
   },
   stockTrade: {
     label: '체결',
+    labelEn: 'Trades',
     color: '#00695c',
     match: (ev) => ev._external === 'stock-trade',
   },
 };
 
 const SIGNAL_CATEGORIES = [
-  { key: '프라이스액션', label: '프라이스액션(눌림목)', color: '#9333ea' },
-  { key: '추세',   label: '추세지표',   color: '#1976d2' },
-  { key: '모멘텀', label: '모멘텀지표', color: '#2e7d32' },
-  { key: '볼린저', label: '볼린저밴드', color: '#6a1b9a' },
+  { key: '프라이스액션', label: '프라이스액션(눌림목)', labelEn: 'Price Action (Pullback)', color: '#9333ea' },
+  { key: '추세',   label: '추세지표',   labelEn: 'Trend Indicators',   color: '#1976d2' },
+  { key: '모멘텀', label: '모멘텀지표', labelEn: 'Momentum Indicators', color: '#2e7d32' },
+  { key: '볼린저', label: '볼린저밴드', labelEn: 'Bollinger Bands',     color: '#6a1b9a' },
 ];
 
-function formatDayTitle(dateStr) {
+function formatDayTitle(dateStr, lang = 'ko') {
   if (!dateStr) return '';
   const parts = dateStr.split('-').map(Number);
   if (parts.length !== 3 || parts.some(Number.isNaN)) return dateStr;
   const [y, m, d] = parts;
   const dt = new Date(y, m - 1, d);
-  return dt.toLocaleDateString('ko-KR', {
+  return dt.toLocaleDateString(lang === 'en' ? 'en-US' : 'ko-KR', {
     weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
   });
 }
 
-function formatEventSubtitle(ev) {
-  if (ev.is_all_day) return '종일';
+function formatEventSubtitle(ev, lang = 'ko') {
+  if (ev.is_all_day) return lang === 'en' ? 'All day' : '종일';
   const s = new Date(ev.starts_at);
   const e = ev.ends_at ? new Date(ev.ends_at) : s;
   const opt = { hour: '2-digit', minute: '2-digit' };
-  return `${s.toLocaleTimeString('ko-KR', opt)} ~ ${e.toLocaleTimeString('ko-KR', opt)}`;
+  const loc = lang === 'en' ? 'en-US' : 'ko-KR';
+  return `${s.toLocaleTimeString(loc, opt)} ~ ${e.toLocaleTimeString(loc, opt)}`;
 }
 
 function displayTitle(ev) {
   return String(ev.title || '').replace(/^(📈|🏢|📊|📅|📋)\s*/u, '');
 }
 
-function SummaryListItem({ color, label, count, onClick }) {
+function SummaryListItem({ color, label, count, onClick, lang = 'ko' }) {
+  const countText = lang === 'en' ? `${count}` : `${count}건`;
   return (
     <ListItemButton
       onClick={onClick}
@@ -91,10 +100,10 @@ function SummaryListItem({ color, label, count, onClick }) {
     >
       <Box sx={{ width: 4, alignSelf: 'stretch', minHeight: 40, borderRadius: 1, bgcolor: color, mr: 1.25, flexShrink: 0 }} />
       <ListItemText
-        primary={`${label} ${count}건`}
+        primary={lang === 'en' ? `${label} · ${count}` : `${label} ${count}건`}
         primaryTypographyProps={{ fontWeight: 700, fontSize: '0.95rem' }}
       />
-      <Chip label={`${count}건`} size="small" sx={{ bgcolor: color, color: '#fff', fontWeight: 700, mr: 0.5 }} />
+      <Chip label={countText} size="small" sx={{ bgcolor: color, color: '#fff', fontWeight: 700, mr: 0.5 }} />
       <ChevronRight sx={{ color: 'text.secondary', fontSize: 20 }} />
     </ListItemButton>
   );
@@ -115,6 +124,7 @@ function DayAgendaDialog({
   onEventPick,
   newEventButtonLabel = '새 일정 추가',
 }) {
+  const { lang, t } = useLang();
   const [subType, setSubType] = useState(null);
   const [signalCategory, setSignalCategory] = useState(null);
 
@@ -145,7 +155,7 @@ function DayAgendaDialog({
     .filter(([key]) => summaryBuckets[key]?.length > 0)
     .map(([key, cfg]) => ({
       key,
-      label: cfg.label,
+      label: lang === 'en' ? (cfg.labelEn || cfg.label) : cfg.label,
       color: cfg.color,
       count: summaryBuckets[key].length,
       events: summaryBuckets[key],
@@ -177,6 +187,8 @@ function DayAgendaDialog({
   // 선택된 카테고리 정보
   const activeCatInfo = SIGNAL_CATEGORIES.find((c) => c.key === signalCategory);
   const categoryEvents = signalCategory ? (signalByCategory[signalCategory] || []) : [];
+  const catLabel = (c) => (lang === 'en' ? (c.labelEn || c.label) : c.label);
+  const countLabel = (n) => (lang === 'en' ? `${n} item${n === 1 ? '' : 's'}` : `${n}건`);
 
   return (
     <>
@@ -184,19 +196,19 @@ function DayAgendaDialog({
       <Dialog open={open} onClose={handleClose} fullWidth maxWidth="sm" PaperProps={{ sx: { borderRadius: 2 } }}>
         <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', pr: 1 }}>
           <Typography variant="h6" component="span" fontWeight={700}>
-            {formatDayTitle(dateStr)}
+            {formatDayTitle(dateStr, lang)}
           </Typography>
-          <IconButton onClick={handleClose} aria-label="닫기" size="small"><Close /></IconButton>
+          <IconButton onClick={handleClose} aria-label={t('닫기', 'Close')} size="small"><Close /></IconButton>
         </DialogTitle>
         <DialogContent dividers sx={{ pt: 2, pb: 2 }}>
-          <Typography variant="subtitle1" fontWeight={700} sx={{ mb: 1 }}>일정등록</Typography>
+          <Typography variant="subtitle1" fontWeight={700} sx={{ mb: 1 }}>{t('일정등록', 'Add Event')}</Typography>
           <Button fullWidth variant="contained" size="medium" onClick={onNewEvent} sx={{ mb: 2, py: 1.1 }}>
             {newEventButtonLabel}
           </Button>
           <Divider sx={{ my: 2 }} />
-          <Typography variant="body2" fontWeight={600} color="text.primary" sx={{ mb: 1 }}>등록된 일정</Typography>
+          <Typography variant="body2" fontWeight={600} color="text.primary" sx={{ mb: 1 }}>{t('등록된 일정', 'Events on this day')}</Typography>
           {!hasAny ? (
-            <Typography color="text.secondary" sx={{ py: 1.5 }}>표시된 일정이 없습니다.</Typography>
+            <Typography color="text.secondary" sx={{ py: 1.5 }}>{t('표시된 일정이 없습니다.', 'No events to show.')}</Typography>
           ) : (
             <List disablePadding>
               {summaryItems.map((item) => (
@@ -205,6 +217,7 @@ function DayAgendaDialog({
                   color={item.color}
                   label={item.label}
                   count={item.count}
+                  lang={lang}
                   onClick={() => setSubType(item.key)}
                 />
               ))}
@@ -217,7 +230,7 @@ function DayAgendaDialog({
                   <Box sx={{ width: 4, alignSelf: 'stretch', minHeight: 40, borderRadius: 1, bgcolor: colorFor(ev), mr: 1.25, flexShrink: 0 }} />
                   <ListItemText
                     primary={displayTitle(ev)}
-                    secondary={formatEventSubtitle(ev)}
+                    secondary={formatEventSubtitle(ev, lang)}
                     primaryTypographyProps={{ fontWeight: 600, fontSize: '0.95rem' }}
                     secondaryTypographyProps={{ fontSize: '0.8rem' }}
                   />
@@ -234,13 +247,13 @@ function DayAgendaDialog({
         <Box sx={{ bgcolor: subInfo?.color || '#455a64', px: 2.5, pt: 2, pb: 1.75, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <Box>
             <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.8)', fontWeight: 600, letterSpacing: 0.5 }}>
-              {subInfo?.label}
+              {subInfo ? (lang === 'en' ? (subInfo.labelEn || subInfo.label) : subInfo.label) : ''}
             </Typography>
             <Typography variant="h6" fontWeight={700} sx={{ color: '#fff', lineHeight: 1.2 }}>
-              {subEvents.length}건
+              {countLabel(subEvents.length)}
             </Typography>
           </Box>
-          <IconButton onClick={handleSubClose} size="small" aria-label="닫기"
+          <IconButton onClick={handleSubClose} size="small" aria-label={t('닫기', 'Close')}
             sx={{ color: 'rgba(255,255,255,0.8)', '&:hover': { color: '#fff', bgcolor: 'rgba(255,255,255,0.15)' } }}>
             <Close fontSize="small" />
           </IconButton>
@@ -253,8 +266,9 @@ function DayAgendaDialog({
                 <SummaryListItem
                   key={c.key}
                   color={c.color}
-                  label={c.label}
+                  label={catLabel(c)}
                   count={signalByCategory[c.key].length}
+                  lang={lang}
                   onClick={() => setSignalCategory(c.key)}
                 />
               ))}
@@ -273,7 +287,9 @@ function DayAgendaDialog({
                     <Box sx={{ width: 3, alignSelf: 'stretch', minHeight: 36, borderRadius: 2, bgcolor: subInfo?.color || '#c62828', mr: 1.5, flexShrink: 0 }} />
                     <ListItemText
                       primary={row?.merchant || displayTitle(ev)}
-                      secondary={`${Number(row?.amount || 0).toLocaleString()}원 · ${row?.category || '기타'}`}
+                      secondary={lang === 'en'
+                        ? `₩${Number(row?.amount || 0).toLocaleString()} · ${row?.category || 'Other'}`
+                        : `${Number(row?.amount || 0).toLocaleString()}원 · ${row?.category || '기타'}`}
                       primaryTypographyProps={{ fontWeight: 600, fontSize: '0.9rem' }}
                       secondaryTypographyProps={{ fontSize: '0.78rem', color: 'text.secondary' }}
                     />
@@ -296,7 +312,9 @@ function DayAgendaDialog({
                     <Box sx={{ width: 3, alignSelf: 'stretch', minHeight: 36, borderRadius: 2, bgcolor: subInfo?.color || '#00695c', mr: 1.5, flexShrink: 0 }} />
                     <ListItemText
                       primary={row?.stock_name || row?.ticker || displayTitle(ev)}
-                      secondary={`${isBuy ? '매수' : '매도'} · ${Number(row?.quantity || 0).toLocaleString()}주`}
+                      secondary={lang === 'en'
+                        ? `${isBuy ? 'Buy' : 'Sell'} · ${Number(row?.quantity || 0).toLocaleString()} shares`
+                        : `${isBuy ? '매수' : '매도'} · ${Number(row?.quantity || 0).toLocaleString()}주`}
                       primaryTypographyProps={{ fontWeight: 600, fontSize: '0.9rem' }}
                       secondaryTypographyProps={{ fontSize: '0.78rem', color: 'text.secondary' }}
                     />
@@ -305,7 +323,7 @@ function DayAgendaDialog({
               })}
             </List>
           ) : subEvents.length === 0 ? (
-            <Typography color="text.secondary" sx={{ py: 1.5, px: 1 }}>항목이 없습니다.</Typography>
+            <Typography color="text.secondary" sx={{ py: 1.5, px: 1 }}>{t('항목이 없습니다.', 'No items.')}</Typography>
           ) : (
             <List disablePadding>
               {subEvents.map((ev) => (
@@ -318,7 +336,7 @@ function DayAgendaDialog({
                   <Box sx={{ width: 3, alignSelf: 'stretch', minHeight: 36, borderRadius: 2, bgcolor: subInfo?.color || '#1976d2', mr: 1.5, flexShrink: 0 }} />
                   <ListItemText
                     primary={displayTitle(ev)}
-                    secondary={formatEventSubtitle(ev)}
+                    secondary={formatEventSubtitle(ev, lang)}
                     primaryTypographyProps={{ fontWeight: 600, fontSize: '0.9rem' }}
                     secondaryTypographyProps={{ fontSize: '0.78rem', color: 'text.secondary' }}
                   />
@@ -335,25 +353,25 @@ function DayAgendaDialog({
         <Box sx={{ bgcolor: activeCatInfo?.color || '#e65100', px: 2.5, pt: 2, pb: 1.75, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <Box>
             <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.8)', fontWeight: 600, letterSpacing: 0.5 }}>
-              {activeCatInfo?.label}
+              {activeCatInfo ? catLabel(activeCatInfo) : ''}
             </Typography>
             <Typography variant="h6" fontWeight={700} sx={{ color: '#fff', lineHeight: 1.2 }}>
-              {categoryEvents.length}건
+              {countLabel(categoryEvents.length)}
             </Typography>
           </Box>
-          <IconButton onClick={() => setSignalCategory(null)} size="small" aria-label="닫기"
+          <IconButton onClick={() => setSignalCategory(null)} size="small" aria-label={t('닫기', 'Close')}
             sx={{ color: 'rgba(255,255,255,0.8)', '&:hover': { color: '#fff', bgcolor: 'rgba(255,255,255,0.15)' } }}>
             <Close fontSize="small" />
           </IconButton>
         </Box>
         <DialogContent sx={{ pt: 1.5, pb: 2, px: 1.5 }}>
           {categoryEvents.length === 0 ? (
-            <Typography color="text.secondary" sx={{ py: 1.5, px: 1 }}>항목이 없습니다.</Typography>
+            <Typography color="text.secondary" sx={{ py: 1.5, px: 1 }}>{t('항목이 없습니다.', 'No items.')}</Typography>
           ) : (
             <List disablePadding>
               {categoryEvents.map((ev) => {
                 const row = ev._signalRow;
-                const marketLabel = buySignalMarketLabel(row?.market);
+                const marketLabel = buySignalMarketLabel(row?.market, lang);
                 const marketStyle = buySignalMarketChipStyle(row?.market);
                 const indicators = Array.isArray(ev._signalIndicatorLabels) && ev._signalIndicatorLabels.length > 0
                   ? ev._signalIndicatorLabels
@@ -372,7 +390,7 @@ function DayAgendaDialog({
                       </Typography>
                       {indicators.map((line, i) => (
                         <Typography key={`${i}-${line}`} variant="caption" color="text.secondary" sx={{ display: 'block', lineHeight: 1.45 }}>
-                          {line}
+                          {localizeSignalName(line, lang)}
                         </Typography>
                       ))}
                     </Box>

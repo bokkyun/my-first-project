@@ -1,4 +1,5 @@
 import { Box, Typography } from '@mui/material';
+import { useLang } from '../../i18n/langContext';
 
 const EMPTY_PROFIT = { domestic: 0, overseas: 0 };
 
@@ -26,6 +27,7 @@ export default function DayCellProfit({
   stockProfit = EMPTY_PROFIT,
   isToday = false,
 }) {
+  const { t } = useLang();
   const domestic = Number(stockProfit.domestic) || 0;
   const overseas = Number(stockProfit.overseas) || 0;
   const total = domestic + overseas;
@@ -57,7 +59,7 @@ export default function DayCellProfit({
                 textOverflow: 'ellipsis',
               })}
             >
-              국 {formatSignedAmount(domestic)}
+              {t('국', 'KR')} {formatSignedAmount(domestic)}
             </Typography>
           )}
           {overseas !== 0 && (
@@ -73,7 +75,7 @@ export default function DayCellProfit({
                 textOverflow: 'ellipsis',
               })}
             >
-              해 {formatSignedAmount(overseas)}
+              {t('해', 'US')} {formatSignedAmount(overseas)}
             </Typography>
           )}
         </Box>

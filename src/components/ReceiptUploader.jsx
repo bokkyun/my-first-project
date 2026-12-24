@@ -6,8 +6,10 @@ import {
 import { fileToBase64, parseReceiptImage } from '../utils/receiptParser';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../hooks/useAuth';
+import { useLang } from '../i18n/langContext';
 
 const CATEGORIES = ['식비', '쇼핑', '교통', '의료', '문화', '기타'];
+const CATEGORY_EN = { 식비: 'Food', 쇼핑: 'Shopping', 교통: 'Transport', 의료: 'Medical', 문화: 'Culture', 기타: 'Other' };
 
 /**
  * 영수증·카드문자 이미지 업로드 → AI 파싱 → Supabase expenses 저장
@@ -15,6 +17,7 @@ const CATEGORIES = ['식비', '쇼핑', '교통', '의료', '문화', '기타'];
  */
 export default function ReceiptUploader({ onSaved }) {
   const { user } = useAuth();
+  const { lang, t } = useLang();
   const [step, setStep] = useState('idle');
   const [preview, setPreview] = useState(null);
   const [parsed, setParsed] = useState(null);
@@ -39,10 +42,10 @@ export default function ReceiptUploader({ onSaved }) {
       setParsed(result);
       setStep('reviewing');
     } catch (e) {
-      setError(`분석 실패: ${e.message}`);
+      setError(t(`분석 실패: ${e.message}`, `Analysis failed: ${e.message}`));
       setStep('idle');
     }
-  }, [preview]);
+  }, [preview, t]);
 
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop,
@@ -52,7 +55,7 @@ export default function ReceiptUploader({ onSaved }) {
 
   const handleSave = async () => {
     if (!user?.id) {
-      setError('로그인이 필요합니다.');
+      setError(t('로그인이 필요합니다.', 'Please log in.'));
       return;
     }
     setStep('saving');
@@ -72,7 +75,7 @@ export default function ReceiptUploader({ onSaved }) {
       setStep('done');
       onSaved?.(parsed);
     } catch (e) {
-      setError(`저장 실패: ${e.message}`);
+      setError(t(`저장 실패: ${e.message}`, `Save failed: ${e.message}`));
       setStep('reviewing');
     }
   };
@@ -89,10 +92,10 @@ export default function ReceiptUploader({ onSaved }) {
     return (
       <Box sx={{ textAlign: 'center', py: 4 }}>
         <Typography gutterBottom>
-          {parsed.date} / {parsed.merchant} / {Number(parsed.amount).toLocaleString()}원 저장 완료
+          {parsed.date} / {parsed.merchant} / {Number(parsed.amount).toLocaleString()}{t('원 저장 완료', ' KRW saved')}
         </Typography>
         <Button variant="outlined" onClick={reset} sx={{ mt: 2 }}>
-          다른 영수증 추가
+          {t('다른 영수증 추가', 'Add another receipt')}
         </Button>
       </Box>
     );
@@ -113,9 +116,9 @@ export default function ReceiptUploader({ onSaved }) {
           }}
         >
           <input {...getInputProps()} />
-          <Typography>영수증·카드문자·전표 이미지를 드래그하거나 클릭해서 업로드</Typography>
+          <Typography>{t('영수증·카드문자·전표 이미지를 드래그하거나 클릭해서 업로드', 'Drag or click to upload a receipt, card message, or invoice image')}</Typography>
           <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
-            JPG, PNG, HEIC 지원
+            {t('JPG, PNG, HEIC 지원', 'Supports JPG, PNG, HEIC')}
           </Typography>
         </Paper>
       )}
@@ -123,7 +126,7 @@ export default function ReceiptUploader({ onSaved }) {
       {step === 'uploading' && (
         <Box sx={{ textAlign: 'center', py: 4 }}>
           <CircularProgress size={28} sx={{ mb: 2 }} />
-          <Typography>AI가 분석 중...</Typography>
+          <Typography>{t('AI가 분석 중...', 'AI is analyzing...')}</Typography>
           {preview && (
             <Box
               component="img"
@@ -142,16 +145,16 @@ export default function ReceiptUploader({ onSaved }) {
               <Box
                 component="img"
                 src={preview}
-                alt="영수증"
+                alt={t('영수증', 'Receipt')}
                 sx={{ width: '100%', borderRadius: 2 }}
               />
             )}
           </Grid>
           <Grid size={{ xs: 12, md: 6 }}>
-            <Typography variant="h6" gutterBottom>파싱 결과 확인</Typography>
+            <Typography variant="h6" gutterBottom>{t('파싱 결과 확인', 'Review Parsed Result')}</Typography>
             <TextField
               fullWidth
-              label="날짜"
+              label={t('날짜', 'Date')}
               type="date"
               value={parsed.date ?? ''}
               onChange={(e) => setParsed({ ...parsed, date: e.target.value })}
@@ -160,7 +163,7 @@ export default function ReceiptUploader({ onSaved }) {
             />
             <TextField
               fullWidth
-              label="금액 (원)"
+              label={t('금액 (원)', 'Amount (KRW)')}
               type="number"
               value={parsed.amount ?? ''}
               onChange={(e) => setParsed({ ...parsed, amount: Number(e.target.value) })}
@@ -168,7 +171,7 @@ export default function ReceiptUploader({ onSaved }) {
             />
             <TextField
               fullWidth
-              label="가맹점"
+              label={t('가맹점', 'Merchant')}
               value={parsed.merchant ?? ''}
               onChange={(e) => setParsed({ ...parsed, merchant: e.target.value })}
               sx={{ mb: 2 }}
@@ -176,21 +179,21 @@ export default function ReceiptUploader({ onSaved }) {
             <TextField
               fullWidth
               select
-              label="카테고리"
+              label={t('카테고리', 'Category')}
               value={parsed.category ?? '기타'}
               onChange={(e) => setParsed({ ...parsed, category: e.target.value })}
               sx={{ mb: 2 }}
             >
               {CATEGORIES.map((c) => (
-                <MenuItem key={c} value={c}>{c}</MenuItem>
+                <MenuItem key={c} value={c}>{lang === 'en' ? (CATEGORY_EN[c] || c) : c}</MenuItem>
               ))}
             </TextField>
             <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 2 }}>
-              신뢰도:{' '}
-              {parsed.confidence === 'high' ? '높음' : parsed.confidence === 'medium' ? '중간' : '낮음'}
+              {t('신뢰도', 'Confidence')}:{' '}
+              {parsed.confidence === 'high' ? t('높음', 'High') : parsed.confidence === 'medium' ? t('중간', 'Medium') : t('낮음', 'Low')}
             </Typography>
             <Button fullWidth variant="contained" onClick={handleSave}>
-              저장
+              {t('저장', 'Save')}
             </Button>
           </Grid>
         </Grid>
@@ -199,7 +202,7 @@ export default function ReceiptUploader({ onSaved }) {
       {step === 'saving' && (
         <Box sx={{ textAlign: 'center', py: 4 }}>
           <CircularProgress size={28} />
-          <Typography sx={{ mt: 2 }}>저장 중...</Typography>
+          <Typography sx={{ mt: 2 }}>{t('저장 중...', 'Saving...')}</Typography>
         </Box>
       )}
 

@@ -9,12 +9,26 @@ import {
 } from '@mui/material';
 import { Close, TrendingUp, Speed, BarChart, AutoGraph } from '@mui/icons-material';
 import { buySignalMarketChipStyle, buySignalMarketLabel } from '../../constants/buySignalMarkets';
+import { useLang } from '../../i18n/langContext';
+import { localizeSignalItemName, localizeSignalCategory } from '../../i18n/signalLabels';
 
 const CATEGORY_CONFIG = {
-  프라이스액션: { color: '#9333ea', bg: '#f3e8ff', icon: AutoGraph, label: '프라이스액션(눌림목)' },
-  추세:   { color: '#1565c0', bg: '#e3f2fd', icon: TrendingUp, label: '추세지표' },
-  모멘텀: { color: '#2e7d32', bg: '#e8f5e9', icon: Speed,     label: '모멘텀지표' },
-  볼린저: { color: '#6a1b9a', bg: '#f3e5f5', icon: BarChart,  label: '볼린저밴드' },
+  프라이스액션: {
+    color: '#9333ea', bg: '#f3e8ff', icon: AutoGraph,
+    label: '프라이스액션(눌림목)', labelEn: 'Price Action (Pullback)',
+  },
+  추세: {
+    color: '#1565c0', bg: '#e3f2fd', icon: TrendingUp,
+    label: '추세지표', labelEn: 'Trend Indicators',
+  },
+  모멘텀: {
+    color: '#2e7d32', bg: '#e8f5e9', icon: Speed,
+    label: '모멘텀지표', labelEn: 'Momentum Indicators',
+  },
+  볼린저: {
+    color: '#6a1b9a', bg: '#f3e5f5', icon: BarChart,
+    label: '볼린저밴드', labelEn: 'Bollinger Bands',
+  },
 };
 
 const SIGNAL_DESC = {
@@ -32,17 +46,35 @@ const SIGNAL_DESC = {
   BOLL_MIDLINE_RECOVERY: '볼린저 중심선(20일 MA) 회복 — 추세 정상화',
 };
 
-function formatDate(startsAt) {
+const SIGNAL_DESC_EN = {
+  PRICE_ACTION_ENTRY_LONG: 'Pulled back into the pullback buy zone after breaking above resistance',
+  MACD_GOLDEN_CROSS:     'MACD line crossed above the signal line — bullish momentum',
+  MA_GOLDEN_CROSS:       '5-day moving average crossed above the 20-day line — short-term trend reversal',
+  PRICE_ABOVE_MA20:      'Price moved above the 20-day moving average — medium-term recovery',
+  MA_ALIGNMENT:          'Short-, medium-, and long-term moving averages aligned bullishly — strong uptrend',
+  RSI_OVERSOLD_EXIT:     'RSI recovering from oversold (below 30) — rebound signal',
+  RSI_50_CROSS:          'RSI crossed above the neutral 50 line — entering an uptrend',
+  STOCH_GOLDEN_CROSS:    'Stochastic %K crossed above %D — buy signal',
+  CCI_MINUS100_CROSS:    'CCI crossed above -100 — oversold rebound',
+  BOLL_LOWER_BOUNCE:     'Price bounced off the lower Bollinger Band — support confirmed',
+  BOLL_SQUEEZE_BREAKOUT: 'Breakout above the upper band after a squeeze — strong trend starting',
+  BOLL_MIDLINE_RECOVERY: 'Recovered the Bollinger midline (20-day MA) — trend normalizing',
+};
+
+function formatDate(startsAt, lang = 'ko') {
   if (!startsAt) return '-';
   const d = new Date(startsAt);
   if (Number.isNaN(d.getTime())) return startsAt;
-  return d.toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' });
+  return d.toLocaleDateString(lang === 'en' ? 'en-US' : 'ko-KR', {
+    year: 'numeric', month: 'long', day: 'numeric', weekday: 'short',
+  });
 }
 
 /**
  * 외부 시그널(추세/모멘텀/볼린저) 읽기 전용 상세 다이얼로그
  */
 function ExternalSignalEventDialog({ open, onClose, event }) {
+  const { lang, t } = useLang();
   const row = event?._signalRow;
   if (!row) return null;
 
@@ -51,9 +83,10 @@ function ExternalSignalEventDialog({ open, onClose, event }) {
     : [row];
 
   const cfg = CATEGORY_CONFIG[row.signal_category] || {
-    color: '#455a64', bg: '#eceff1', icon: BarChart, label: '시그널',
+    color: '#455a64', bg: '#eceff1', icon: BarChart, label: '시그널', labelEn: 'Signal',
   };
   const CategoryIcon = cfg.icon;
+  const categoryLabel = lang === 'en' ? (cfg.labelEn || localizeSignalCategory(row.signal_category, lang) || 'Signal') : cfg.label;
 
   return (
     <Dialog
@@ -68,7 +101,7 @@ function ExternalSignalEventDialog({ open, onClose, event }) {
         <IconButton
           onClick={onClose}
           size="small"
-          aria-label="닫기"
+          aria-label={t('닫기', 'Close')}
           sx={{ position: 'absolute', top: 10, right: 10, color: 'rgba(255,255,255,0.8)', '&:hover': { color: '#fff', bgcolor: 'rgba(255,255,255,0.15)' } }}
         >
           <Close fontSize="small" />
@@ -80,7 +113,7 @@ function ExternalSignalEventDialog({ open, onClose, event }) {
             <CategoryIcon sx={{ color: '#fff', fontSize: 16 }} />
           </Box>
           <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.9)', fontWeight: 600, letterSpacing: 0.5 }}>
-            {cfg.label}
+            {categoryLabel}
           </Typography>
         </Box>
 
@@ -99,20 +132,20 @@ function ExternalSignalEventDialog({ open, onClose, event }) {
                 variant="body2"
                 sx={{ fontWeight: 500, mb: 0.35, display: 'list-item' }}
               >
-                {r.signal_name || r.signal_type}
+                {localizeSignalItemName(r.signal_type, r.signal_name, lang)}
               </Typography>
             ))}
           </Box>
         ) : (
           <Typography variant="body2" sx={{ color: 'rgba(255,255,255,0.85)', fontWeight: 500 }}>
-            {row.signal_name || row.signal_type}
+            {localizeSignalItemName(row.signal_type, row.signal_name, lang)}
           </Typography>
         )}
       </Box>
 
       <DialogContent sx={{ p: 0 }}>
         {mergedRows.map((r, idx) => {
-          const descOne = SIGNAL_DESC[r.signal_type] || '';
+          const descOne = (lang === 'en' ? SIGNAL_DESC_EN[r.signal_type] : SIGNAL_DESC[r.signal_type]) || '';
           if (!descOne) return null;
           return (
             <Box
@@ -126,7 +159,7 @@ function ExternalSignalEventDialog({ open, onClose, event }) {
             >
               {mergedRows.length > 1 && (
                 <Typography variant="caption" display="block" sx={{ color: cfg.color, fontWeight: 700, mb: 0.75 }}>
-                  {r.signal_name || r.signal_type}
+                  {localizeSignalItemName(r.signal_type, r.signal_name, lang)}
                 </Typography>
               )}
               <Typography variant="body2" sx={{ color: cfg.color, fontWeight: 500, lineHeight: 1.6 }}>
@@ -140,10 +173,10 @@ function ExternalSignalEventDialog({ open, onClose, event }) {
 
         {/* 종목 정보 */}
         <Box sx={{ px: 2.5, py: 2, display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-          <InfoRow label="종목코드" value={row.code || '-'} />
-          <InfoRow label="시장" value={
+          <InfoRow label={t('종목코드', 'Ticker')} value={row.code || '-'} />
+          <InfoRow label={t('시장', 'Market')} value={
             <Chip
-              label={buySignalMarketLabel(row.market)}
+              label={buySignalMarketLabel(row.market, lang)}
               size="small"
               sx={{
                 height: 22,
@@ -153,7 +186,7 @@ function ExternalSignalEventDialog({ open, onClose, event }) {
               }}
             />
           } />
-          <InfoRow label="발생일" value={formatDate(event?.starts_at)} />
+          <InfoRow label={t('발생일', 'Date')} value={formatDate(event?.starts_at, lang)} />
         </Box>
 
         <Divider />
@@ -161,7 +194,10 @@ function ExternalSignalEventDialog({ open, onClose, event }) {
         {/* 면책 안내 */}
         <Box sx={{ px: 2.5, py: 1.5 }}>
           <Typography variant="caption" color="text.disabled" sx={{ lineHeight: 1.5 }}>
-            자동 스캐너가 감지한 기술적 지표 신호입니다. 투자 판단의 참고 자료로만 활용하세요.
+            {t(
+              '자동 스캐너가 감지한 기술적 지표 신호입니다. 투자 판단의 참고 자료로만 활용하세요.',
+              'Technical indicator signals detected by an automated scanner. For information only — not financial advice.',
+            )}
           </Typography>
         </Box>
       </DialogContent>

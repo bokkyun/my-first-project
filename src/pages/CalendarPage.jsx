@@ -43,6 +43,9 @@ import TodayHotSignalBanner from '../components/landing/TodayHotSignalBanner';
 import { eventPassesSidebarCalendarFilters } from '../utils/calendarEventFilters';
 import { ALL_BUY_SIGNAL_TYPE_KEYS } from '../constants/buySignalTypes';
 import { KR_BUY_SIGNAL_MARKETS, US_BUY_SIGNAL_MARKETS, CRYPTO_MARKET_FILTER, isUsBuySignalMarket, isCryptoBuySignalMarket } from '../constants/buySignalMarkets';
+import { useLang } from '../i18n/langContext';
+import { withLang } from '../i18n/lang';
+import LangToggle from '../components/common/LangToggle';
 
 const SIDEBAR_DEFAULT_FILTERS_KEY = 'moneycal.sidebarDefaultFilters.v1';
 const DEFAULT_SIGNAL_TYPE_FILTERS = Object.fromEntries(
@@ -144,6 +147,7 @@ function eventOverlapsFocusedRange(ev, rangeStart, rangeEndExclusive) {
 function CalendarPage() {
   const theme = useTheme();
   const navigate = useNavigate();
+  const { lang, t } = useLang();
   const isMobileCalendarUx = useMediaQuery(theme.breakpoints.down('md'));
   const { user } = useAuth();
   const { profile } = useUserProfile(user);
@@ -269,11 +273,11 @@ function CalendarPage() {
       setSelectedDate(String(date).slice(0, 10));
       setSnack({
         open: true,
-        msg: `${String(date).slice(0, 10)} 반영되었습니다.`,
+        msg: t(`${String(date).slice(0, 10)} 반영되었습니다.`, `${String(date).slice(0, 10)} updated.`),
         severity: 'success',
       });
     }
-  }, [refreshExpenses, refreshStockTrades, refreshStockProfits]);
+  }, [refreshExpenses, refreshStockTrades, refreshStockProfits, t]);
 
   const refreshCalendarFromStockTrades = useCallback(({ dates }) => {
     void refreshStockTrades();
@@ -282,12 +286,16 @@ function CalendarPage() {
     if (first) {
       setSelectedDate(String(first).slice(0, 10));
     }
+    const dayCount = dates?.length ? dates.length : 0;
     setSnack({
       open: true,
-      msg: `체결 ${dates?.length ? dates.length : 0}일치가 캘린더에 반영되었습니다.`,
+      msg: t(
+        `체결 ${dayCount}일치가 캘린더에 반영되었습니다.`,
+        `Added trades for ${dayCount} day${dayCount === 1 ? '' : 's'} to the calendar.`,
+      ),
       severity: 'success',
     });
-  }, [refreshStockTrades, refreshStockProfits]);
+  }, [refreshStockTrades, refreshStockProfits, t]);
 
   const calendarEvents = useMemo(() => {
     const list = [...events];
@@ -351,11 +359,17 @@ function CalendarPage() {
       signal: '#e65100', us: '#283593', crypto: '#f7931a', expense: '#c62828',
       'stock-trade': '#00695c',
     };
-    const LABEL_MAP = {
-      ipo: '공모', dart: '실적', apt: '청약',
-      signal: '매수신호', us: '🇺🇸시그널', crypto: '코인', expense: '지출',
-      'stock-trade': '체결',
-    };
+    const LABEL_MAP = lang === 'en'
+      ? {
+        ipo: 'IPO', dart: 'Earnings', apt: 'Subscriptions',
+        signal: 'Buy signals', us: '🇺🇸 Signals', crypto: 'Crypto', expense: 'Expenses',
+        'stock-trade': 'Trades',
+      }
+      : {
+        ipo: '공모', dart: '실적', apt: '청약',
+        signal: '매수신호', us: '🇺🇸시그널', crypto: '코인', expense: '지출',
+        'stock-trade': '체결',
+      };
     const EXT_MAP = {
       ipo: 'summary-ipo', dart: 'summary-dart', apt: 'summary-apt',
       signal: 'summary-signal', us: 'summary-us', crypto: 'summary-crypto',
@@ -365,7 +379,7 @@ function CalendarPage() {
 
     const summaries = Object.values(summaryBuckets).map(({ type, date, events: evts }) => ({
       id: `summary-${type}-${date}`,
-      title: `${LABEL_MAP[type]}${evts.length}건`,
+      title: lang === 'en' ? `${LABEL_MAP[type]} ${evts.length}` : `${LABEL_MAP[type]}${evts.length}건`,
       starts_at: `${date}T00:00:00`,
       ends_at: `${date}T23:59:59`,
       is_all_day: true,
@@ -377,7 +391,7 @@ function CalendarPage() {
     }));
 
     return [...kept, ...summaries];
-  }, [calendarEvents, focusedViewRange]);
+  }, [calendarEvents, focusedViewRange, lang]);
 
   const dayEventsForSheet = useMemo(() => {
     if (!selectedDate) return [];
@@ -429,8 +443,8 @@ function CalendarPage() {
     setShowCryptoBuySignals(normalized.showCryptoBuySignals);
     setSignalTypeFilters(normalized.signalTypeFilters);
     setVisibleGroupIds(normalized.showAllGroups ? groups.map((g) => g.id) : []);
-    setSnack({ open: true, msg: '메뉴 기본 체크 설정을 저장했습니다.', severity: 'success' });
-  }, [groups]);
+    setSnack({ open: true, msg: t('메뉴 기본 체크 설정을 저장했습니다.', 'Saved the default menu checks.'), severity: 'success' });
+  }, [groups, t]);
 
   /** 그룹 필터 토글 */
   const handleToggleGroup = (groupId) => {
@@ -547,83 +561,83 @@ function CalendarPage() {
 
   useEffect(() => {
     if (showAptSply && aptSplyError) {
-      setSnack({ open: true, msg: `청약 API: ${aptSplyError}`, severity: 'error' });
+      setSnack({ open: true, msg: t(`청약 API: ${aptSplyError}`, `Subscriptions API: ${aptSplyError}`), severity: 'error' });
     }
-  }, [showAptSply, aptSplyError]);
+  }, [showAptSply, aptSplyError, t]);
 
   useEffect(() => {
     if (showIpo && ipoError) {
-      setSnack({ open: true, msg: `공모(DART): ${ipoError}`, severity: 'error' });
+      setSnack({ open: true, msg: t(`공모(DART): ${ipoError}`, `IPO (DART): ${ipoError}`), severity: 'error' });
     }
-  }, [showIpo, ipoError]);
+  }, [showIpo, ipoError, t]);
 
   useEffect(() => {
     if (showDartPeriodic && dartPeriodicError) {
-      setSnack({ open: true, msg: `공시(DART): ${dartPeriodicError}`, severity: 'warning' });
+      setSnack({ open: true, msg: t(`공시(DART): ${dartPeriodicError}`, `Filings (DART): ${dartPeriodicError}`), severity: 'warning' });
     }
-  }, [showDartPeriodic, dartPeriodicError]);
+  }, [showDartPeriodic, dartPeriodicError, t]);
 
   useEffect(() => {
     if (user?.id && stockProfitError) {
-      setSnack({ open: true, msg: `주식 수익 조회: ${stockProfitError}`, severity: 'warning' });
+      setSnack({ open: true, msg: t(`주식 수익 조회: ${stockProfitError}`, `Stock P&L: ${stockProfitError}`), severity: 'warning' });
     }
-  }, [user?.id, stockProfitError]);
+  }, [user?.id, stockProfitError, t]);
 
   useEffect(() => {
     if (user?.id && expenseError) {
-      setSnack({ open: true, msg: `지출 조회: ${expenseError}`, severity: 'warning' });
+      setSnack({ open: true, msg: t(`지출 조회: ${expenseError}`, `Expenses: ${expenseError}`), severity: 'warning' });
     }
-  }, [user?.id, expenseError]);
+  }, [user?.id, expenseError, t]);
 
   useEffect(() => {
     if (user?.id && stockTradeError) {
-      setSnack({ open: true, msg: `체결 조회: ${stockTradeError}`, severity: 'warning' });
+      setSnack({ open: true, msg: t(`체결 조회: ${stockTradeError}`, `Trades: ${stockTradeError}`), severity: 'warning' });
     }
-  }, [user?.id, stockTradeError]);
+  }, [user?.id, stockTradeError, t]);
 
   useEffect(() => {
     if (showFred && fredError) {
-      setSnack({ open: true, msg: `FRED 일정: ${fredError}`, severity: 'error' });
+      setSnack({ open: true, msg: t(`FRED 일정: ${fredError}`, `FRED events: ${fredError}`), severity: 'error' });
     }
-  }, [showFred, fredError]);
+  }, [showFred, fredError, t]);
 
   useEffect(() => {
     if (showBok && bokError) {
-      setSnack({ open: true, msg: `한국은행 일정: ${bokError}`, severity: 'error' });
+      setSnack({ open: true, msg: t(`한국은행 일정: ${bokError}`, `BOK events: ${bokError}`), severity: 'error' });
     }
-  }, [showBok, bokError]);
+  }, [showBok, bokError, t]);
 
   useEffect(() => {
     if (signalError) {
-      setSnack({ open: true, msg: `시그널 일정: ${signalError}`, severity: 'error' });
+      setSnack({ open: true, msg: t(`시그널 일정: ${signalError}`, `Signals: ${signalError}`), severity: 'error' });
     }
-  }, [signalError]);
+  }, [signalError, t]);
 
   const handleFredSync = useCallback(async () => {
     if (!user?.id) {
-      setSnack({ open: true, msg: '로그인 후 동기화할 수 있습니다.', severity: 'error' });
+      setSnack({ open: true, msg: t('로그인 후 동기화할 수 있습니다.', 'Log in to sync.'), severity: 'error' });
       return;
     }
     const { error } = await syncFromFred();
     if (error) {
       setSnack({
         open: true,
-        msg: `FRED 동기화 실패: ${error.message || String(error)}`,
+        msg: t(`FRED 동기화 실패: ${error.message || String(error)}`, `FRED sync failed: ${error.message || String(error)}`),
         severity: 'error',
       });
     } else {
-      setSnack({ open: true, msg: '거시지표 일정을 동기화했습니다.', severity: 'success' });
+      setSnack({ open: true, msg: t('거시지표 일정을 동기화했습니다.', 'Macro events synced.'), severity: 'success' });
     }
-  }, [user?.id, syncFromFred]);
+  }, [user?.id, syncFromFred, t]);
 
   /** 이벤트 저장 */
   const handleSaveEvent = async (eventData, groupIds, targetUserId = null) => {
     const { error } = await createEvent(eventData, groupIds, targetUserId);
     if (error) {
       const detail = error.message ? ` (${String(error.message).slice(0, 120)}${String(error.message).length > 120 ? '…' : ''})` : '';
-      setSnack({ open: true, msg: `일정 저장 중 오류가 발생했습니다.${detail}`, severity: 'error' });
+      setSnack({ open: true, msg: t(`일정 저장 중 오류가 발생했습니다.${detail}`, `Failed to save the event.${detail}`), severity: 'error' });
     } else {
-      setSnack({ open: true, msg: '일정이 저장되었습니다!', severity: 'success' });
+      setSnack({ open: true, msg: t('일정이 저장되었습니다!', 'Event saved!'), severity: 'success' });
     }
   };
 
@@ -644,9 +658,9 @@ function CalendarPage() {
     const { error } = await updateEvent(selectedEvent.id, eventData, groupIds, isAdminOfEvent(selectedEvent));
     if (error) {
       const detail = error.message ? ` (${String(error.message).slice(0, 120)}${String(error.message).length > 120 ? '…' : ''})` : '';
-      setSnack({ open: true, msg: `일정 수정 중 오류가 발생했습니다.${detail}`, severity: 'error' });
+      setSnack({ open: true, msg: t(`일정 수정 중 오류가 발생했습니다.${detail}`, `Failed to update the event.${detail}`), severity: 'error' });
     } else {
-      setSnack({ open: true, msg: '일정이 수정되었습니다!', severity: 'success' });
+      setSnack({ open: true, msg: t('일정이 수정되었습니다!', 'Event updated!'), severity: 'success' });
       setSelectedEvent(null);
     }
   };
@@ -656,9 +670,9 @@ function CalendarPage() {
     const targetEvent = events.find((e) => e.id === eventId);
     const { error } = await deleteEvent(eventId, isAdminOfEvent(targetEvent));
     if (error) {
-      setSnack({ open: true, msg: '일정 삭제 중 오류가 발생했습니다.', severity: 'error' });
+      setSnack({ open: true, msg: t('일정 삭제 중 오류가 발생했습니다.', 'Failed to delete the event.'), severity: 'error' });
     } else {
-      setSnack({ open: true, msg: '일정이 삭제되었습니다.', severity: 'success' });
+      setSnack({ open: true, msg: t('일정이 삭제되었습니다.', 'Event deleted.'), severity: 'success' });
     }
   };
 
@@ -671,22 +685,22 @@ function CalendarPage() {
   const handleDeleteExpense = async (expenseId) => {
     const { error } = await deleteExpense(expenseId);
     if (error) {
-      setSnack({ open: true, msg: `지출 삭제 실패: ${error.message || error}`, severity: 'error' });
+      setSnack({ open: true, msg: t(`지출 삭제 실패: ${error.message || error}`, `Failed to delete expense: ${error.message || error}`), severity: 'error' });
       throw error;
     }
     setSelectedExpenseEvent(null);
-    setSnack({ open: true, msg: '지출 기록을 삭제했습니다.', severity: 'success' });
+    setSnack({ open: true, msg: t('지출 기록을 삭제했습니다.', 'Expense deleted.'), severity: 'success' });
   };
 
   const handleDeleteStockTrade = async (tradeId) => {
     const { error } = await deleteStockTrade(tradeId);
     if (error) {
-      setSnack({ open: true, msg: `체결 삭제 실패: ${error.message || error}`, severity: 'error' });
+      setSnack({ open: true, msg: t(`체결 삭제 실패: ${error.message || error}`, `Failed to delete trade: ${error.message || error}`), severity: 'error' });
       throw error;
     }
     setSelectedStockTradeEvent(null);
     void refreshStockProfits();
-    setSnack({ open: true, msg: '체결 기록을 삭제했습니다.', severity: 'success' });
+    setSnack({ open: true, msg: t('체결 기록을 삭제했습니다.', 'Trade deleted.'), severity: 'success' });
   };
 
   return (
@@ -697,7 +711,7 @@ function CalendarPage() {
       flexDirection: 'column',
       bgcolor: 'background.default',
     }}>
-      <Navbar profile={profile} onMenuClick={() => setSidebarOpen(true)} />
+      <Navbar profile={profile} onMenuClick={() => setSidebarOpen(true)} showLangToggle />
 
       <Box sx={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
         <Sidebar
@@ -758,24 +772,28 @@ function CalendarPage() {
             />
             <Button
               component={Link}
-              to="/chart-tool"
+              to={withLang('/chart-tool', lang)}
               variant="contained"
               size="small"
               startIcon={<CandlestickChartIcon />}
-              aria-label="차트분석기"
+              aria-label={t('차트분석기', 'Chart Tool')}
               sx={{ fontWeight: 700, textTransform: 'none', borderRadius: 2, flexShrink: 0 }}
             >
-              차트분석기
+              {t('차트분석기', 'Chart Tool')}
             </Button>
+            {/* 모바일: 헤더(상단 버튼 줄) 안에서 KO | EN 전환 — 데스크톱은 Navbar 우측 토글 */}
+            <Box sx={{ display: { xs: 'inline-flex', md: 'none' }, ml: 'auto' }}>
+              <LangToggle />
+            </Box>
             {user?.id && (
               <Button
                 variant="outlined"
                 size="small"
                 startIcon={<ShowChartIcon />}
                 onClick={() => setStockTradeDialogOpen(true)}
-                aria-label="체결 등록"
+                aria-label={t('체결 등록', 'Add Trade')}
               >
-                체결 등록
+                {t('체결 등록', 'Add Trade')}
               </Button>
             )}
             {user?.id && (
@@ -784,9 +802,9 @@ function CalendarPage() {
                 size="small"
                 startIcon={<ReceiptIcon />}
                 onClick={() => setReceiptDialogOpen(true)}
-                aria-label="영수증 등록"
+                aria-label={t('영수증 등록', 'Add Receipt')}
               >
-                영수증 등록
+                {t('영수증 등록', 'Add Receipt')}
               </Button>
             )}
             {user?.id && (
@@ -795,9 +813,9 @@ function CalendarPage() {
                 size="small"
                 startIcon={<SearchIcon />}
                 onClick={() => setMyEventSearchOpen(true)}
-                aria-label="일정 검색"
+                aria-label={t('일정 검색', 'Search Events')}
               >
-                일정검색
+                {t('일정검색', 'Search')}
               </Button>
             )}
             {user?.id && (
@@ -807,9 +825,9 @@ function CalendarPage() {
                 color="secondary"
                 onClick={() => void handleFredSync()}
                 disabled={fredLoading || bokLoading}
-                aria-label="FRED 거시지표 동기화"
+                aria-label={t('FRED 거시지표 동기화', 'Sync FRED macro events')}
               >
-                {fredLoading ? '동기화 중…' : '거시지표 동기화'}
+                {fredLoading ? t('동기화 중…', 'Syncing…') : t('거시지표 동기화', 'Sync Macros')}
               </Button>
             )}
           </Box>
@@ -835,7 +853,7 @@ function CalendarPage() {
         groups={groups}
         onNewEvent={handleDayAgendaNewEvent}
         onEventPick={handleDayAgendaPickEvent}
-        newEventButtonLabel={user?.id ? '새 일정 추가' : '로그인하고 일정 추가'}
+        newEventButtonLabel={user?.id ? t('새 일정 추가', 'Add Event') : t('로그인하고 일정 추가', 'Log in to add event')}
       />
 
       <MyEventSearchDialog
@@ -904,8 +922,8 @@ function CalendarPage() {
         PaperProps={{ sx: { borderRadius: 2 } }}
       >
         <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', pr: 1 }}>
-          <span>영수증 등록</span>
-          <IconButton onClick={() => setReceiptDialogOpen(false)} aria-label="닫기" size="small">
+          <span>{t('영수증 등록', 'Add Receipt')}</span>
+          <IconButton onClick={() => setReceiptDialogOpen(false)} aria-label={t('닫기', 'Close')} size="small">
             <CloseIcon />
           </IconButton>
         </DialogTitle>
@@ -929,8 +947,8 @@ function CalendarPage() {
         PaperProps={{ sx: { borderRadius: 2 } }}
       >
         <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', pr: 1 }}>
-          <span>체결 등록</span>
-          <IconButton onClick={() => setStockTradeDialogOpen(false)} aria-label="닫기" size="small">
+          <span>{t('체결 등록', 'Add Trade')}</span>
+          <IconButton onClick={() => setStockTradeDialogOpen(false)} aria-label={t('닫기', 'Close')} size="small">
             <CloseIcon />
           </IconButton>
         </DialogTitle>

@@ -2,6 +2,7 @@ import {
   Dialog, DialogTitle, DialogContent, IconButton, Typography, Box, Divider, Paper, Button,
 } from '@mui/material';
 import { Close, OpenInNew } from '@mui/icons-material';
+import { useLang } from '../../i18n/langContext';
 
 const LABELS = {
   corp_name: '기업명',
@@ -15,19 +16,33 @@ const LABELS = {
   rm: '비고',
 };
 
+const LABELS_EN = {
+  corp_name: 'Company',
+  flr_nm: 'Filer',
+  report_nm: 'Report',
+  rcept_dt: 'Filed date',
+  rcept_no: 'Receipt No.',
+  stock_code: 'Ticker',
+  corp_cls: 'Market',
+  corp_code: 'Corp code',
+  rm: 'Note',
+};
+
 /**
  * Open DART 공시 읽기 전용 상세 (공모주·사업/분기/잠정실적 등 list.json 동일 필드)
  */
 function ExternalIpoEventDialog({ open, onClose, event }) {
+  const { lang, t } = useLang();
   if (!event || !event._dartRaw) return null;
   const raw = event._dartRaw;
   const reportKind = event._dartReportKind;
+  const labels = lang === 'en' ? LABELS_EN : LABELS;
 
   const rows = Object.entries(LABELS)
-    .map(([k, label]) => {
+    .map(([k]) => {
       const v = raw[k];
       if (v == null || String(v).trim() === '') return null;
-      return { k, label, v: String(v) };
+      return { k, label: labels[k], v: String(v) };
     })
     .filter(Boolean);
 
@@ -40,13 +55,14 @@ function ExternalIpoEventDialog({ open, onClose, event }) {
 
   const formatRange = () => {
     if (!event.starts_at) return '';
+    const loc = lang === 'en' ? 'en-US' : 'ko-KR';
     if (event.is_all_day) {
-      const a = new Date(event.starts_at).toLocaleDateString('ko-KR', {
+      const a = new Date(event.starts_at).toLocaleDateString(loc, {
         year: 'numeric', month: 'long', day: 'numeric',
       });
       return a;
     }
-    return new Date(event.starts_at).toLocaleString('ko-KR');
+    return new Date(event.starts_at).toLocaleString(loc);
   };
 
   return (
@@ -54,7 +70,7 @@ function ExternalIpoEventDialog({ open, onClose, event }) {
       <DialogTitle sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, pb: 1 }}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Typography fontWeight={700} sx={{ pr: 1 }}>
-            {event.title || raw.corp_name || '공시'}
+            {event.title || raw.corp_name || t('공시', 'Filing')}
           </Typography>
           {reportKind && (
             <Typography variant="caption" color="primary" fontWeight={700} display="block" sx={{ mt: 0.25 }}>
@@ -62,13 +78,13 @@ function ExternalIpoEventDialog({ open, onClose, event }) {
             </Typography>
           )}
         </Box>
-        <IconButton onClick={onClose} size="small"><Close /></IconButton>
+        <IconButton onClick={onClose} size="small" aria-label={t('닫기', 'Close')}><Close /></IconButton>
       </DialogTitle>
       <DialogContent dividers sx={{ maxHeight: { xs: '80vh', sm: 560 }, overflow: 'auto' }}>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>{formatRange()}</Typography>
         <Divider sx={{ my: 1 }} />
           <Typography variant="overline" color="primary" sx={{ fontWeight: 700, letterSpacing: 0.5 }}>
-            {reportKind ? '정기·수시 공시' : '공시 정보'}
+            {reportKind ? t('정기·수시 공시', 'Regulatory Filing') : t('공시 정보', 'Filing Details')}
           </Typography>
         <Paper variant="outlined" sx={{ mt: 0.5, p: 1.5, bgcolor: (t) => (t.palette.mode === 'dark' ? 'action.hover' : 'grey.50') }}>
           {rows.map(({ k, label, v }) => (
@@ -90,7 +106,7 @@ function ExternalIpoEventDialog({ open, onClose, event }) {
               fullWidth
               startIcon={<OpenInNew />}
             >
-              전자공시에서 보기
+              {t('전자공시에서 보기', 'View on DART')}
             </Button>
           </Box>
         )}

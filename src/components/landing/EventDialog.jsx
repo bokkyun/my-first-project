@@ -7,6 +7,7 @@ import {
 } from '@mui/material';
 import { Close } from '@mui/icons-material';
 import { isCoffeeEvent, memoTextForForm } from '../../utils/eventCoffee';
+import { useLang } from '../../i18n/langContext';
 
 const COLORS = [
   '#1976d2', '#388e3c', '#f57c00', '#d32f2f',
@@ -19,6 +20,14 @@ const RECURRENCE_OPTIONS = [
   { value: 'weekly', label: '매주' },
   { value: 'monthly', label: '매월' },
   { value: 'yearly', label: '매년' },
+];
+
+const RECURRENCE_OPTIONS_EN = [
+  { value: 'none', label: 'No repeat' },
+  { value: 'daily', label: 'Daily' },
+  { value: 'weekly', label: 'Weekly' },
+  { value: 'monthly', label: 'Monthly' },
+  { value: 'yearly', label: 'Yearly' },
 ];
 
 /**
@@ -40,6 +49,8 @@ const RECURRENCE_OPTIONS = [
 function EventDialog({ open, onClose, onSave, groups, defaultDate, editEvent, adminGroups = [], onFetchMembers = null }) {
   const theme = useTheme();
   const fullScreen = useMediaQuery(theme.breakpoints.down('sm'));
+  const { lang, t } = useLang();
+  const recurrenceOptions = lang === 'en' ? RECURRENCE_OPTIONS_EN : RECURRENCE_OPTIONS;
 
   const toDatetimeLocal = (d) => {
     if (!d) return '';
@@ -133,7 +144,7 @@ function EventDialog({ open, onClose, onSave, groups, defaultDate, editEvent, ad
     if (!form.title.trim()) return;
     setFormError('');
     if (form.eventKind === 'coffee' && selectedGroups.length === 0) {
-      setFormError('커피 이벤트는 공개할 그룹을 하나 이상 선택해 주세요.');
+      setFormError(t('커피 이벤트는 공개할 그룹을 하나 이상 선택해 주세요.', 'Select at least one group to share this coffee event.'));
       return;
     }
     setSaving(true);
@@ -164,7 +175,7 @@ function EventDialog({ open, onClose, onSave, groups, defaultDate, editEvent, ad
       PaperProps={{ sx: { borderRadius: fullScreen ? 0 : 3 } }}
     >
       <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', pb: 1 }}>
-        <Typography fontWeight={700}>{editEvent ? '일정 수정' : '새 일정 등록'}</Typography>
+        <Typography fontWeight={700}>{editEvent ? t('일정 수정', 'Edit Event') : t('새 일정 등록', 'New Event')}</Typography>
         <IconButton onClick={handleClose} size="small"><Close /></IconButton>
       </DialogTitle>
 
@@ -175,7 +186,7 @@ function EventDialog({ open, onClose, onSave, groups, defaultDate, editEvent, ad
 
         <TextField
           fullWidth
-          label="제목"
+          label={t('제목', 'Title')}
           value={form.title}
           onChange={handleChange('title')}
           required
@@ -199,11 +210,11 @@ function EventDialog({ open, onClose, onSave, groups, defaultDate, editEvent, ad
               }}
             />
           )}
-          label="커피 주문 모임(그룹원 메뉴 선택·집계)"
+          label={t('커피 주문 모임(그룹원 메뉴 선택·집계)', 'Coffee order group (members pick menus)')}
           sx={{ mb: 1, alignItems: 'flex-start' }}
         />
         <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 2, pl: 0.5 }}>
-          켜면 이 일정이 커피 이벤트로 열리고, 공개한 그룹원이 메뉴를 고를 수 있습니다.
+          {t('켜면 이 일정이 커피 이벤트로 열리고, 공개한 그룹원이 메뉴를 고를 수 있습니다.', 'When on, this event opens as a coffee event and members of the shared groups can pick their menu.')}
         </Typography>
 
         <FormControlLabel
@@ -213,14 +224,14 @@ function EventDialog({ open, onClose, onSave, groups, defaultDate, editEvent, ad
               onChange={(e) => setForm((prev) => ({ ...prev, is_all_day: e.target.checked }))}
             />
           }
-          label="전일 일정"
+          label={t('전일 일정', 'All-day event')}
           sx={{ mb: 1 }}
         />
 
         {!form.is_all_day && (
           <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 2, mb: 2 }}>
             <TextField
-              label="시작 일시"
+              label={t('시작 일시', 'Start')}
               type="datetime-local"
               value={form.starts_at}
               onChange={handleChange('starts_at')}
@@ -228,7 +239,7 @@ function EventDialog({ open, onClose, onSave, groups, defaultDate, editEvent, ad
               InputLabelProps={{ shrink: true }}
             />
             <TextField
-              label="종료 일시"
+              label={t('종료 일시', 'End')}
               type="datetime-local"
               value={form.ends_at}
               onChange={handleChange('ends_at')}
@@ -241,7 +252,7 @@ function EventDialog({ open, onClose, onSave, groups, defaultDate, editEvent, ad
         {form.is_all_day && (
           <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 2, mb: 2 }}>
             <TextField
-              label="시작일"
+              label={t('시작일', 'Start date')}
               type="date"
               value={form.starts_at.slice(0, 10)}
               onChange={(e) => setForm((prev) => ({ ...prev, starts_at: e.target.value }))}
@@ -249,7 +260,7 @@ function EventDialog({ open, onClose, onSave, groups, defaultDate, editEvent, ad
               InputLabelProps={{ shrink: true }}
             />
             <TextField
-              label="종료일"
+              label={t('종료일', 'End date')}
               type="date"
               value={form.ends_at.slice(0, 10)}
               onChange={(e) => setForm((prev) => ({ ...prev, ends_at: e.target.value }))}
@@ -260,9 +271,9 @@ function EventDialog({ open, onClose, onSave, groups, defaultDate, editEvent, ad
         )}
 
         <FormControl fullWidth sx={{ mb: 2 }}>
-          <InputLabel>반복</InputLabel>
-          <Select value={form.recurrence_type} onChange={handleChange('recurrence_type')} label="반복">
-            {RECURRENCE_OPTIONS.map((opt) => (
+          <InputLabel>{t('반복', 'Repeat')}</InputLabel>
+          <Select value={form.recurrence_type} onChange={handleChange('recurrence_type')} label={t('반복', 'Repeat')}>
+            {recurrenceOptions.map((opt) => (
               <MenuItem key={opt.value} value={opt.value}>{opt.label}</MenuItem>
             ))}
           </Select>
@@ -270,7 +281,7 @@ function EventDialog({ open, onClose, onSave, groups, defaultDate, editEvent, ad
 
         <TextField
           fullWidth
-          label="장소"
+          label={t('장소', 'Location')}
           value={form.location}
           onChange={handleChange('location')}
           sx={{ mb: 2 }}
@@ -278,7 +289,7 @@ function EventDialog({ open, onClose, onSave, groups, defaultDate, editEvent, ad
 
         <TextField
           fullWidth
-          label="메모"
+          label={t('메모', 'Memo')}
           value={form.memo}
           onChange={handleChange('memo')}
           multiline
@@ -289,7 +300,7 @@ function EventDialog({ open, onClose, onSave, groups, defaultDate, editEvent, ad
 
         <TextField
           fullWidth
-          label="URL 링크"
+          label={t('URL 링크', 'URL')}
           value={form.url}
           onChange={handleChange('url')}
           sx={{ mb: 2 }}
@@ -298,7 +309,7 @@ function EventDialog({ open, onClose, onSave, groups, defaultDate, editEvent, ad
 
         {/* 색상 선택 */}
         <Box sx={{ mb: 2 }}>
-          <Typography variant="body2" color="text.secondary" gutterBottom>일정 색상</Typography>
+          <Typography variant="body2" color="text.secondary" gutterBottom>{t('일정 색상', 'Event color')}</Typography>
           <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
             {COLORS.map((c) => (
               <Box
@@ -317,19 +328,19 @@ function EventDialog({ open, onClose, onSave, groups, defaultDate, editEvent, ad
         {/* 등록 대상 선택 - 체크된 그룹 중 관리자 그룹이 있을 때만 표시 */}
         {!editEvent && (membersLoading || groupMembers.length > 0) && (
           <FormControl fullWidth sx={{ mb: 2 }}>
-            <InputLabel>등록 대상</InputLabel>
+            <InputLabel>{t('등록 대상', 'Assign to')}</InputLabel>
             <Select
               value={targetUserId}
               onChange={(e) => setTargetUserId(e.target.value)}
-              label='등록 대상'
+              label={t('등록 대상', 'Assign to')}
               disabled={membersLoading}
             >
-              <MenuItem value=''>본인 (나)</MenuItem>
+              <MenuItem value=''>{t('본인 (나)', 'Me')}</MenuItem>
               {membersLoading ? (
                 <MenuItem disabled value='__loading'>
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                     <CircularProgress size={14} />
-                    <Typography variant='body2'>불러오는 중...</Typography>
+                    <Typography variant='body2'>{t('불러오는 중...', 'Loading...')}</Typography>
                   </Box>
                 </MenuItem>
               ) : (
@@ -346,7 +357,7 @@ function EventDialog({ open, onClose, onSave, groups, defaultDate, editEvent, ad
         {/* 공개 그룹 선택 */}
         {groups.length > 0 && (
           <Box>
-            <Typography variant="body2" color="text.secondary" gutterBottom>공개 그룹 선택</Typography>
+            <Typography variant="body2" color="text.secondary" gutterBottom>{t('공개 그룹 선택', 'Share with groups')}</Typography>
             <FormGroup row>
               {groups.map((group) => (
                 <FormControlLabel
@@ -368,14 +379,14 @@ function EventDialog({ open, onClose, onSave, groups, defaultDate, editEvent, ad
       </DialogContent>
 
       <DialogActions sx={{ p: 2, gap: 1 }}>
-        <Button onClick={handleClose} variant="outlined" sx={{ borderRadius: 2 }}>취소</Button>
+        <Button onClick={handleClose} variant="outlined" sx={{ borderRadius: 2 }}>{t('취소', 'Cancel')}</Button>
         <Button
           onClick={handleSave}
           variant="contained"
           disabled={!form.title.trim() || saving}
           sx={{ borderRadius: 2 }}
         >
-          {saving ? <CircularProgress size={20} color="inherit" /> : (editEvent ? '수정' : '저장')}
+          {saving ? <CircularProgress size={20} color="inherit" /> : (editEvent ? t('수정', 'Save') : t('저장', 'Save'))}
         </Button>
       </DialogActions>
     </Dialog>

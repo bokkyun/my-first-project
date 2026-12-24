@@ -1,6 +1,7 @@
 import { Box, Paper, Typography } from '@mui/material';
 import { buildBuyGuide } from '../../utils/buyGuide';
 import { buildViewGuide, formatPrice, normalizeCurrency } from '../../utils/priceAction';
+import { useLang } from '../../i18n/langContext';
 
 /**
  * 한눈에 보는 매수 가이드 카드
@@ -96,7 +97,8 @@ function GuideBox({ label, value, sub, tone, tag }) {
 }
 
 export default function BuyGuideCard({ stock, analysis, entryEval }) {
-  const guide = buildBuyGuide(analysis, entryEval);
+  const { lang, t } = useLang();
+  const guide = buildBuyGuide(analysis, entryEval, lang);
   if (!guide) return null;
   const currency = normalizeCurrency(analysis?.currency);
 
@@ -115,10 +117,10 @@ export default function BuyGuideCard({ stock, analysis, entryEval }) {
     >
       <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap', mb: 1 }}>
         <Typography sx={{ fontWeight: 800, fontSize: { xs: '0.98rem', md: '1.08rem' }, lineHeight: 1.25 }}>
-          💡 한눈에 보는 매수 가이드
+          {t('💡 한눈에 보는 매수 가이드', '💡 Buy Guide at a Glance')}
         </Typography>
         <Typography variant="caption" color="text.secondary" fontWeight={700}>
-          {stock?.name}{stock?.code ? ` (${stock.code})` : ''} · 현재가 {formatPrice(guide.price, currency)}
+          {(lang === 'en' && stock?.englishName) ? stock.englishName : stock?.name}{stock?.code ? ` (${stock.code})` : ''} · {t('현재가', 'Price')} {formatPrice(guide.price, currency, lang)}
         </Typography>
       </Box>
 
@@ -160,7 +162,7 @@ export default function BuyGuideCard({ stock, analysis, entryEval }) {
       {/* 한 줄 보는 법 */}
       <Box sx={{ px: 1, py: 0.6, borderRadius: 1.5, bgcolor: '#fffbeb', border: '1px solid #fde68a', mb: { xs: 1, sm: 1.25 } }}>
         <Typography sx={{ fontSize: { xs: '0.74rem', sm: '0.78rem' }, fontWeight: 800, color: '#92400e', lineHeight: 1.45, wordBreak: 'keep-all' }}>
-          {buildViewGuide(analysis)}
+          {buildViewGuide(analysis, lang)}
         </Typography>
       </Box>
 
@@ -225,26 +227,26 @@ export default function BuyGuideCard({ stock, analysis, entryEval }) {
         }}
       >
         <GuideBox
-          label="가장 효율적인 매수 구간"
+          label={t('가장 효율적인 매수 구간', 'Most Efficient Buy Zone')}
           tone={BOX_TONES.zone}
           tag={guide.zone.tag}
           value={guide.zone.value}
           sub={guide.zone.sub}
         />
         <GuideBox
-          label="손절 기준 (이 아래면 정리)"
+          label={t('손절 기준 (이 아래면 정리)', 'Stop Loss (exit below this)')}
           tone={BOX_TONES.stop}
           value={guide.stop.value}
           sub={guide.stop.sub}
         />
         <GuideBox
-          label="목표 가격 (1차·2차 익절)"
+          label={t('목표 가격 (1차·2차 익절)', 'Targets (TP1 · TP2)')}
           tone={BOX_TONES.target}
           value={guide.target.value}
           sub={guide.target.sub}
         />
         <GuideBox
-          label="기대 손익비"
+          label={t('기대 손익비', 'Risk / Reward')}
           tone={BOX_TONES[guide.rr.tone] || BOX_TONES.rrMid}
           value={guide.rr.value}
           sub={guide.rr.sub}
@@ -252,7 +254,10 @@ export default function BuyGuideCard({ stock, analysis, entryEval }) {
       </Box>
 
       <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1, fontSize: '0.7rem', lineHeight: 1.45 }}>
-        ※ 참고용 기술적 분석이며 투자 권유·매매 신호가 아닙니다. 손익비는 매수 구간 중간값에서 1주로 샀을 때 기준(수수료·세금 제외)이에요.
+        {t(
+          '※ 참고용 기술적 분석이며 투자 권유·매매 신호가 아닙니다. 손익비는 매수 구간 중간값에서 1주로 샀을 때 기준(수수료·세금 제외)이에요.',
+          '※ Technical analysis for reference only — not investment advice or a trading signal. R:R is based on buying 1 share at the buy zone midpoint (excluding fees and taxes).',
+        )}
       </Typography>
     </Paper>
   );

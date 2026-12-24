@@ -9,6 +9,7 @@ import { Box, useMediaQuery, useTheme } from '@mui/material';
 import { isCoffeeEvent } from '../../utils/eventCoffee';
 import { eventPassesSidebarCalendarFilters } from '../../utils/calendarEventFilters';
 import DayCellProfit, { EMPTY_PROFIT } from './DayCellProfit';
+import { useLang } from '../../i18n/langContext';
 
 function localYmdFromDate(date) {
   if (!(date instanceof Date) || Number.isNaN(date.getTime())) return null;
@@ -64,6 +65,7 @@ function CalendarView({
 }) {
   const calendarRef = useRef(null);
   const theme = useTheme();
+  const { lang, t } = useLang();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   /** 월간 뷰: 5일 스와이프 레이아웃 재측정용 — datesSet 마다 갱신 */
   const [monthSwipeKey, setMonthSwipeKey] = useState('');
@@ -501,7 +503,7 @@ function CalendarView({
           ref={calendarRef}
           plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
           initialView="dayGridMonth"
-          locale="ko"
+          locale={lang === 'en' ? 'en' : 'ko'}
           {...(activeViewType === 'dayGridMonth' ? { firstDay: 0 } : {})}
           headerToolbar={isMobile ? {
             left: 'prev,next',
@@ -516,10 +518,10 @@ function CalendarView({
             center: 'dayGridMonth,timeGridWeek,timeGridDay',
           } : false}
           buttonText={{
-            today: '오늘',
-            month: '월',
-            week: '주',
-            day: '일',
+            today: t('오늘', 'Today'),
+            month: t('월', 'Month'),
+            week: t('주', 'Week'),
+            day: t('일', 'Day'),
           }}
           events={fcEvents()}
           dateClick={(info) => onDateClick(info.dateStr)}
@@ -633,7 +635,7 @@ function CalendarView({
             /** 7일 확장 뷰에서는 닉네임 숨김 (칸이 좁아 공간 부족) */
             const showNickname = nickname && !isIpo && !isDartReport && !isSummary && !(isMobile && isWeekExpanded);
             const titleText = compactCalendarTitle && !isMobile
-              ? truncateIpoCalendarTitle(displayTitle, 8)
+              ? truncateIpoCalendarTitle(displayTitle, lang === 'en' ? 16 : 8)
               : displayTitle;
             const signalIndicatorLines = ex._external === 'signal'
               && Array.isArray(ex._signalIndicatorLabels)

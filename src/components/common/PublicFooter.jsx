@@ -1,11 +1,14 @@
 import { Box, Container, Typography, Link as MuiLink, Divider } from '@mui/material';
 import { Link } from 'react-router-dom';
 import { CalendarMonth } from '@mui/icons-material';
+import { useLang } from '../../i18n/langContext';
+import { withLang } from '../../i18n/lang';
 
 /**
  * 공개 페이지 공통 푸터
  */
 function PublicFooter() {
+  const { lang, t } = useLang();
   return (
     <Box
       component="footer"
@@ -30,9 +33,10 @@ function PublicFooter() {
               </Typography>
             </Box>
             <Typography variant="body2" sx={{ maxWidth: 440, lineHeight: 1.8 }}>
-              공모주와 아파트청약 스케줄이 내 달력에 자동등록+알람 기능. 내가 등록한 공유 스케줄은 팀원, 가족, 친구
-              등 선택적으로 공유하여 공유받은 팀원 달력에도 내가 등록한 스케줄 표시해주는 만능
-              금융스케줄+내스케줄+팀스케줄 관리툴입니다.
+              {t(
+                '공모주와 아파트청약 스케줄이 내 달력에 자동등록+알람 기능. 내가 등록한 공유 스케줄은 팀원, 가족, 친구 등 선택적으로 공유하여 공유받은 팀원 달력에도 내가 등록한 스케줄 표시해주는 만능 금융스케줄+내스케줄+팀스케줄 관리툴입니다.',
+                'Automatically adds IPO and housing subscription schedules to your calendar with alerts. Share the schedules you create with teammates, family, or friends so they also appear on their calendars — an all-in-one tool for finance, personal, and team schedules.',
+              )}
             </Typography>
           </Box>
 
@@ -40,20 +44,20 @@ function PublicFooter() {
           <Box sx={{ display: 'flex', gap: { xs: 4, md: 8 } }}>
             <Box>
               <Typography variant="subtitle2" color="white" fontWeight={700} sx={{ mb: 1.5 }}>
-                서비스
+                {t('서비스', 'Services')}
               </Typography>
               {[
-                { label: '캘린더(참고 일정)', to: '/' },
-                { label: '프라이스 액션 차트 분석', to: '/chart-tool' },
-                { label: 'MoneyCal 소개', to: '/intro' },
-                { label: '서비스 소개', to: '/about' },
-                { label: '로그인', to: '/login' },
-                { label: '회원가입', to: '/signup' },
+                { label: t('캘린더(참고 일정)', 'Calendar (reference)'), to: '/' },
+                { label: t('프라이스 액션 차트 분석', 'Price Action Chart Analysis'), to: '/chart-tool' },
+                { label: t('MoneyCal 소개', 'About MoneyCal'), to: '/intro' },
+                { label: t('서비스 소개', 'About'), to: '/about' },
+                { label: t('로그인', 'Log in'), to: '/login' },
+                { label: t('회원가입', 'Sign up'), to: '/signup' },
               ].map((item) => (
                 <Box key={item.to} sx={{ mb: 0.8 }}>
                   <MuiLink
                     component={Link}
-                    to={item.to}
+                    to={withLang(item.to, lang)}
                     underline="hover"
                     sx={{ color: 'grey.400', fontSize: '0.875rem' }}
                   >
@@ -65,16 +69,16 @@ function PublicFooter() {
 
             <Box>
               <Typography variant="subtitle2" color="white" fontWeight={700} sx={{ mb: 1.5 }}>
-                정책
+                {t('정책', 'Policies')}
               </Typography>
               {[
-                { label: '개인정보처리방침', to: '/privacy' },
-                { label: '이용약관', to: '/terms' },
+                { label: t('개인정보처리방침', 'Privacy Policy'), to: '/privacy' },
+                { label: t('이용약관', 'Terms of Service'), to: '/terms' },
               ].map((item) => (
                 <Box key={item.to} sx={{ mb: 0.8 }}>
                   <MuiLink
                     component={Link}
-                    to={item.to}
+                    to={withLang(item.to, lang)}
                     underline="hover"
                     sx={{ color: 'grey.400', fontSize: '0.875rem' }}
                   >
@@ -103,19 +107,19 @@ function PublicFooter() {
           <Box sx={{ display: 'flex', gap: 2 }}>
             <MuiLink
               component={Link}
-              to="/privacy"
+              to={withLang('/privacy', lang)}
               underline="hover"
               sx={{ color: 'grey.500', fontSize: '0.75rem' }}
             >
-              개인정보처리방침
+              {t('개인정보처리방침', 'Privacy Policy')}
             </MuiLink>
             <MuiLink
               component={Link}
-              to="/terms"
+              to={withLang('/terms', lang)}
               underline="hover"
               sx={{ color: 'grey.500', fontSize: '0.75rem' }}
             >
-              이용약관
+              {t('이용약관', 'Terms of Service')}
             </MuiLink>
           </Box>
         </Box>

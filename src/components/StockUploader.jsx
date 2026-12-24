@@ -8,14 +8,15 @@ import { fileToBase64 } from '../utils/receiptParser';
 import { parseStockTradeImage, calcProfit } from '../utils/stockParser';
 import { normalizeParsedTrade, saveStockTrades } from '../utils/stockTradeSave';
 import { useAuth } from '../hooks/useAuth';
+import { useLang } from '../i18n/langContext';
 
 const TRADE_TYPES = [
-  { value: 'buy', label: '매수' },
-  { value: 'sell', label: '매도' },
+  { value: 'buy', label: '매수', labelEn: 'Buy' },
+  { value: 'sell', label: '매도', labelEn: 'Sell' },
 ];
 const MARKET_TYPES = [
-  { value: 'domestic', label: '국내' },
-  { value: 'overseas', label: '해외' },
+  { value: 'domestic', label: '국내', labelEn: 'Domestic' },
+  { value: 'overseas', label: '해외', labelEn: 'Overseas' },
 ];
 
 function previewProfit(sell, allTrades) {
@@ -35,6 +36,7 @@ function previewProfit(sell, allTrades) {
  */
 export default function StockUploader({ onSaved }) {
   const { user } = useAuth();
+  const { lang, t } = useLang();
   const [step, setStep] = useState('idle');
   const [preview, setPreview] = useState(null);
   const [trades, setTrades] = useState([]);
@@ -59,15 +61,15 @@ export default function StockUploader({ onSaved }) {
     try {
       const base64 = await fileToBase64(file);
       const { trades: parsed, _model } = await parseStockTradeImage(base64, file.type || 'image/jpeg');
-      if (!parsed.length) throw new Error('체결 내역을 찾지 못했습니다.');
+      if (!parsed.length) throw new Error(t('체결 내역을 찾지 못했습니다.', 'No trades found in the image.'));
       setTrades(parsed);
       setModelName(_model || '');
       setStep('reviewing');
     } catch (e) {
-      setError(`분석 실패: ${e.message}`);
+      setError(t(`분석 실패: ${e.message}`, `Analysis failed: ${e.message}`));
       setStep('idle');
     }
-  }, [preview]);
+  }, [preview, t]);
 
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop,
@@ -86,7 +88,7 @@ export default function StockUploader({ onSaved }) {
 
   const handleSave = async () => {
     if (!user?.id) {
-      setError('로그인이 필요합니다.');
+      setError(t('로그인이 필요합니다.', 'Please log in.'));
       return;
     }
     setStep('saving');
@@ -99,7 +101,7 @@ export default function StockUploader({ onSaved }) {
       setStep('done');
       onSaved?.({ saved, dates });
     } catch (e) {
-      setError(`저장 실패: ${e.message}`);
+      setError(t(`저장 실패: ${e.message}`, `Save failed: ${e.message}`));
       setStep('reviewing');
     }
   };
@@ -118,11 +120,13 @@ export default function StockUploader({ onSaved }) {
     return (
       <Box sx={{ textAlign: 'center', py: 4 }}>
         <Typography gutterBottom>
-          {saveSummary.count}건 저장 완료
-          {saveSummary.profitRows > 0 && ` (실현손익 ${saveSummary.profitRows}건)`}
+          {t(
+            `${saveSummary.count}건 저장 완료${saveSummary.profitRows > 0 ? ` (실현손익 ${saveSummary.profitRows}건)` : ''}`,
+            `${saveSummary.count} trade${saveSummary.count === 1 ? '' : 's'} saved${saveSummary.profitRows > 0 ? ` (${saveSummary.profitRows} realized P&L)` : ''}`,
+          )}
         </Typography>
         <Button variant="outlined" onClick={reset} sx={{ mt: 2 }}>
-          다른 체결 추가
+          {t('다른 체결 추가', 'Add more trades')}
         </Button>
       </Box>
     );
@@ -143,9 +147,9 @@ export default function StockUploader({ onSaved }) {
           }}
         >
           <input {...getInputProps()} />
-          <Typography>HTS·MTS·체결 문자 캡처를 드래그하거나 클릭해서 업로드</Typography>
+          <Typography>{t('HTS·MTS·체결 문자 캡처를 드래그하거나 클릭해서 업로드', 'Drag or click to upload an HTS/MTS trade screenshot or trade message')}</Typography>
           <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
-            JPG, PNG, HEIC 지원
+            {t('JPG, PNG, HEIC 지원', 'Supports JPG, PNG, HEIC')}
           </Typography>
         </Paper>
       )}
@@ -153,7 +157,7 @@ export default function StockUploader({ onSaved }) {
       {step === 'uploading' && (
         <Box sx={{ textAlign: 'center', py: 4 }}>
           <CircularProgress size={28} sx={{ mb: 2 }} />
-          <Typography>AI가 체결 내역 분석 중...</Typography>
+          <Typography>{t('AI가 체결 내역 분석 중...', 'AI is analyzing the trades...')}</Typography>
           {preview && (
             <Box component="img" src={preview} alt="preview" sx={{ maxWidth: 200, mt: 2, borderRadius: 2 }} />
           )}
@@ -164,25 +168,25 @@ export default function StockUploader({ onSaved }) {
         <Grid container spacing={2}>
           <Grid size={{ xs: 12, md: 5 }}>
             {preview && (
-              <Box component="img" src={preview} alt="체결" sx={{ width: '100%', borderRadius: 2 }} />
+              <Box component="img" src={preview} alt={t('체결', 'Trades')} sx={{ width: '100%', borderRadius: 2 }} />
             )}
           </Grid>
           <Grid size={{ xs: 12, md: 7 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
-              <Typography variant="h6">체결 {trades.length}건 확인</Typography>
+              <Typography variant="h6">{t(`체결 ${trades.length}건 확인`, `Review ${trades.length} trade${trades.length === 1 ? '' : 's'}`)}</Typography>
               {modelName && <Chip label={modelName} size="small" variant="outlined" />}
             </Box>
             <Box sx={{ overflowX: 'auto', mb: 2 }}>
               <Table size="small">
                 <TableHead>
                   <TableRow>
-                    <TableCell>날짜</TableCell>
-                    <TableCell>구분</TableCell>
-                    <TableCell>시장</TableCell>
-                    <TableCell>종목</TableCell>
-                    <TableCell align="right">수량</TableCell>
-                    <TableCell align="right">가격</TableCell>
-                    <TableCell align="right">손익(예상)</TableCell>
+                    <TableCell>{t('날짜', 'Date')}</TableCell>
+                    <TableCell>{t('구분', 'Type')}</TableCell>
+                    <TableCell>{t('시장', 'Market')}</TableCell>
+                    <TableCell>{t('종목', 'Stock')}</TableCell>
+                    <TableCell align="right">{t('수량', 'Qty')}</TableCell>
+                    <TableCell align="right">{t('가격', 'Price')}</TableCell>
+                    <TableCell align="right">{t('손익(예상)', 'P&L (est.)')}</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -205,7 +209,7 @@ export default function StockUploader({ onSaved }) {
                           onChange={(e) => updateTrade(i, 'trade_type', e.target.value)}
                         >
                           {TRADE_TYPES.map((o) => (
-                            <MenuItem key={o.value} value={o.value}>{o.label}</MenuItem>
+                            <MenuItem key={o.value} value={o.value}>{lang === 'en' ? o.labelEn : o.label}</MenuItem>
                           ))}
                         </TextField>
                       </TableCell>
@@ -217,14 +221,14 @@ export default function StockUploader({ onSaved }) {
                           onChange={(e) => updateTrade(i, 'market_type', e.target.value)}
                         >
                           {MARKET_TYPES.map((o) => (
-                            <MenuItem key={o.value} value={o.value}>{o.label}</MenuItem>
+                            <MenuItem key={o.value} value={o.value}>{lang === 'en' ? o.labelEn : o.label}</MenuItem>
                           ))}
                         </TextField>
                       </TableCell>
                       <TableCell sx={{ minWidth: 100 }}>
                         <TextField
                           size="small"
-                          placeholder="종목명"
+                          placeholder={t('종목명', 'Stock name')}
                           value={row.stock_name || ''}
                           onChange={(e) => updateTrade(i, 'stock_name', e.target.value)}
                         />
@@ -264,10 +268,13 @@ export default function StockUploader({ onSaved }) {
               </Table>
             </Box>
             <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 2 }}>
-              매도 손익은 같은 이미지의 매수 또는 DB에 저장된 최근 매수와 매칭해 계산합니다.
+              {t(
+                '매도 손익은 같은 이미지의 매수 또는 DB에 저장된 최근 매수와 매칭해 계산합니다.',
+                'Sell P&L is calculated by matching buys in the same image or the most recent buys saved in the database.',
+              )}
             </Typography>
             <Button fullWidth variant="contained" onClick={handleSave}>
-              {trades.length}건 저장
+              {t(`${trades.length}건 저장`, `Save ${trades.length} trade${trades.length === 1 ? '' : 's'}`)}
             </Button>
           </Grid>
         </Grid>
@@ -276,7 +283,7 @@ export default function StockUploader({ onSaved }) {
       {step === 'saving' && (
         <Box sx={{ textAlign: 'center', py: 4 }}>
           <CircularProgress size={28} />
-          <Typography sx={{ mt: 2 }}>저장 중...</Typography>
+          <Typography sx={{ mt: 2 }}>{t('저장 중...', 'Saving...')}</Typography>
         </Box>
       )}
 

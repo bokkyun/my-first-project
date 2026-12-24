@@ -9,6 +9,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import GroupInfoDialog from '../landing/GroupInfoDialog';
 import AdBanner from './AdBanner';
 import { ALL_BUY_SIGNAL_TYPE_KEYS } from '../../constants/buySignalTypes';
+import { useLang } from '../../i18n/langContext';
+import { withLang } from '../../i18n/lang';
 
 const SIDEBAR_WIDTH = 220;
 const DEFAULT_SIGNAL_TYPE_FILTERS = Object.fromEntries(
@@ -100,6 +102,7 @@ function Sidebar({
 }) {
   const navigate = useNavigate();
   const theme = useTheme();
+  const { lang, t } = useLang();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
 
   const [infoGroup, setInfoGroup] = useState(null);
@@ -153,7 +156,7 @@ function Sidebar({
               />
             )}
             label={(
-              <Typography variant="body2" fontWeight={600}>아파트 청약·분양</Typography>
+              <Typography variant="body2" fontWeight={600}>{t('아파트 청약·분양', 'Housing subscriptions')}</Typography>
             )}
           />
         </ListItem>
@@ -171,7 +174,7 @@ function Sidebar({
               />
             )}
             label={(
-              <Typography variant="body2" fontWeight={600}>공모주(공시 제출)</Typography>
+              <Typography variant="body2" fontWeight={600}>{t('공모주(공시 제출)', 'IPO (DART filings)')}</Typography>
             )}
           />
         </ListItem>
@@ -189,7 +192,7 @@ function Sidebar({
               />
             )}
             label={(
-              <Typography variant="body2" fontWeight={600}>국내기업 실적발표일</Typography>
+              <Typography variant="body2" fontWeight={600}>{t('국내기업 실적발표일', 'KR earnings dates')}</Typography>
             )}
           />
         </ListItem>
@@ -208,9 +211,9 @@ function Sidebar({
             )}
             label={(
               <Box>
-                <Typography variant="body2" fontWeight={600} sx={{ lineHeight: 1.28 }}>미국 거시지표</Typography>
+                <Typography variant="body2" fontWeight={600} sx={{ lineHeight: 1.28 }}>{t('미국 거시지표', 'US macro data')}</Typography>
                 <Typography variant="caption" color="text.secondary" display="block" sx={{ lineHeight: 1.12, mt: 0.1 }}>
-                  NFP·CPI·PCE·PPI·M2 등...
+                  {t('NFP·CPI·PCE·PPI·M2 등...', 'NFP·CPI·PCE·PPI·M2, etc.')}
                 </Typography>
               </Box>
             )}
@@ -231,9 +234,9 @@ function Sidebar({
             )}
             label={(
               <Box>
-                <Typography variant="body2" fontWeight={600} sx={{ lineHeight: 1.28 }}>한국은행 경제통계</Typography>
+                <Typography variant="body2" fontWeight={600} sx={{ lineHeight: 1.28 }}>{t('한국은행 경제통계', 'Bank of Korea stats')}</Typography>
                 <Typography variant="caption" color="text.secondary" display="block" sx={{ lineHeight: 1.12, mt: 0.1 }}>
-                  GDP·M2·가계대출 등...
+                  {t('GDP·M2·가계대출 등...', 'GDP·M2·household loans, etc.')}
                 </Typography>
               </Box>
             )}
@@ -256,15 +259,15 @@ function Sidebar({
               />
             )}
             label={(
-              <Typography variant="body2" fontWeight={600}>매수시그널(국내)</Typography>
+              <Typography variant="body2" fontWeight={600}>{t('매수시그널(국내)', 'Buy signals (KR)')}</Typography>
             )}
           />
-          <Tooltip title="매수 시그널 항목 설정">
+          <Tooltip title={t('매수 시그널 항목 설정', 'Buy signal settings')}>
             <span>
               <IconButton
                 size="small"
                 onClick={openSignalSettings}
-                aria-label="매수 시그널 설정"
+                aria-label={t('매수 시그널 설정', 'Buy signal settings')}
                 sx={{ ml: 0.5 }}
               >
                 <Settings sx={{ fontSize: 17 }} />
@@ -288,10 +291,10 @@ function Sidebar({
             label={(
               <Box>
                 <Typography variant="body2" fontWeight={600} sx={{ lineHeight: 1.28 }}>
-                  매수시그널(미국)
+                  {t('매수시그널(미국)', 'Buy signals (US)')}
                 </Typography>
                 <Typography variant="caption" color="text.secondary" display="block" sx={{ lineHeight: 1.12, mt: 0.1 }}>
-                  S&P500·나스닥100
+                  {t('S&P500·나스닥100', 'S&P 500 · Nasdaq 100')}
                 </Typography>
               </Box>
             )}
@@ -313,10 +316,10 @@ function Sidebar({
             label={(
               <Box>
                 <Typography variant="body2" fontWeight={600} sx={{ lineHeight: 1.28 }}>
-                  매수시그널(코인)
+                  {t('매수시그널(코인)', 'Buy signals (Crypto)')}
                 </Typography>
                 <Typography variant="caption" color="text.secondary" display="block" sx={{ lineHeight: 1.12, mt: 0.1 }}>
-                  업비트 주요 코인(거래대금 상위)
+                  {t('업비트 주요 코인(거래대금 상위)', 'Upbit top coins by volume')}
                 </Typography>
               </Box>
             )}
@@ -330,11 +333,11 @@ function Sidebar({
     <Box sx={{ width: SIDEBAR_WIDTH, px: 2, py: 1.5, overflowY: 'auto', height: '100%', bgcolor: 'white' }}>
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 0.75 }}>
         <Typography variant="subtitle2" fontWeight={700} color="text.secondary">
-          메뉴
+          {t('메뉴', 'Menu')}
         </Typography>
         {onDefaultFiltersSave && (
-          <Tooltip title="처음 열 때 기본 체크 설정">
-            <IconButton size="small" onClick={openSettings} aria-label="메뉴 기본 체크 설정">
+          <Tooltip title={t('처음 열 때 기본 체크 설정', 'Default checks on open')}>
+            <IconButton size="small" onClick={openSettings} aria-label={t('메뉴 기본 체크 설정', 'Default menu checks')}>
               <Settings sx={{ fontSize: 18 }} />
             </IconButton>
           </Tooltip>
@@ -349,18 +352,21 @@ function Sidebar({
       {isGuest ? (
         <Box sx={{ p: 1.5, bgcolor: 'grey.50', borderRadius: 2, mb: 1 }}>
           <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.5, lineHeight: 1.5 }}>
-            로그인하면 내 일정·팀 일정·알림·그룹 공유를 쓸 수 있어요. 비회원도 위 체크로 공모·청약·한국은행 등 참고 일정을 볼 수 있습니다.
+            {t(
+              '로그인하면 내 일정·팀 일정·알림·그룹 공유를 쓸 수 있어요. 비회원도 위 체크로 공모·청약·한국은행 등 참고 일정을 볼 수 있습니다.',
+              'Log in to use your own events, team events, alerts, and group sharing. Guests can also view reference events such as IPOs, subscriptions, and BOK data with the checks above.',
+            )}
           </Typography>
-          <Button component={Link} to="/login" variant="contained" size="small" fullWidth sx={{ mb: 1, textTransform: 'none' }}>
-            로그인
+          <Button component={Link} to={withLang('/login', lang)} variant="contained" size="small" fullWidth sx={{ mb: 1, textTransform: 'none' }}>
+            {t('로그인', 'Log in')}
           </Button>
-          <Button component={Link} to="/signup" variant="outlined" size="small" fullWidth sx={{ textTransform: 'none' }}>
-            회원가입
+          <Button component={Link} to={withLang('/signup', lang)} variant="outlined" size="small" fullWidth sx={{ textTransform: 'none' }}>
+            {t('회원가입', 'Sign up')}
           </Button>
         </Box>
       ) : (
         <>
-          <Tooltip title="그룹 만들기 페이지로 이동">
+          <Tooltip title={t('그룹 만들기 페이지로 이동', 'Go to the create group page')}>
             <Button
               variant="text"
               color="inherit"
@@ -379,7 +385,7 @@ function Sidebar({
                 '&:hover': { bgcolor: 'action.hover' },
               }}
             >
-              새로운 그룹 생성하기
+              {t('새로운 그룹 생성하기', 'Create a new group')}
             </Button>
           </Tooltip>
 
@@ -398,9 +404,9 @@ function Sidebar({
                   )}
                   label={(
                     <Box>
-                      <Typography variant="body2" fontWeight={600} sx={{ lineHeight: 1.28 }}>내 일정만</Typography>
+                      <Typography variant="body2" fontWeight={600} sx={{ lineHeight: 1.28 }}>{t('내 일정만', 'My events only')}</Typography>
                       <Typography variant="caption" color="text.secondary" display="block" sx={{ lineHeight: 1.12, mt: 0.1 }}>
-                        내가 등록한 일정만 표시
+                        {t('내가 등록한 일정만 표시', 'Show only events I created')}
                       </Typography>
                     </Box>
                   )}
@@ -411,7 +417,7 @@ function Sidebar({
 
           <>
             <Typography variant="subtitle2" fontWeight={700} color="text.secondary" sx={{ mb: 0.5 }}>
-              내 그룹
+              {t('내 그룹', 'My groups')}
             </Typography>
             <List dense disablePadding sx={{ mt: 0.25 }}>
               {groups.length > 0 && (
@@ -427,7 +433,7 @@ function Sidebar({
                           sx={{ py: 0.25 }}
                         />
                       }
-                      label={<Typography variant="body2" fontWeight={600}>전체</Typography>}
+                      label={<Typography variant="body2" fontWeight={600}>{t('전체', 'All')}</Typography>}
                     />
                   </ListItem>
                   {groups.map((group) => (
@@ -451,7 +457,7 @@ function Sidebar({
                           </Box>
                         }
                       />
-                      <Tooltip title="멤버 보기 / 탈퇴">
+                      <Tooltip title={t('멤버 보기 / 탈퇴', 'View members / leave')}>
                         <IconButton
                           size="small"
                           onClick={() => setInfoGroup(group)}
@@ -468,11 +474,11 @@ function Sidebar({
             {groups.length === 0 && (
               <Box sx={{ textAlign: 'center', py: 1.5 }}>
                 <Typography variant="caption" color="text.disabled">
-                  아직 속한 그룹이 없어요
+                  {t('아직 속한 그룹이 없어요', "You're not in any group yet")}
                 </Typography>
                 <Box mt={1}>
                   <Chip
-                    label="그룹 가입하기"
+                    label={t('그룹 가입하기', 'Join a group')}
                     size="small"
                     onClick={() => { navigate('/groups/join'); if (onMobileClose) onMobileClose(); }}
                     clickable
@@ -485,7 +491,7 @@ function Sidebar({
           <Divider sx={{ my: 1.5 }} />
 
           <Chip
-            label="+ 그룹 가입"
+            label={t('+ 그룹 가입', '+ Join group')}
             size="small"
             variant="outlined"
             onClick={() => { navigate('/groups/join'); if (onMobileClose) onMobileClose(); }}
@@ -524,9 +530,12 @@ function Sidebar({
         PaperProps={{ sx: { borderRadius: 2 } }}
       >
         <DialogTitle sx={{ pb: 1 }}>
-          <Typography fontWeight={700}>처음 열 때 기본 체크</Typography>
+          <Typography fontWeight={700}>{t('처음 열 때 기본 체크', 'Default checks on open')}</Typography>
           <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5, lineHeight: 1.45 }}>
-            저장하면 다음 방문부터 이 체크 상태로 시작합니다. 불필요한 항목은 체크 해제 후 저장해 두면 매번 그 상태로 열립니다.
+            {t(
+              '저장하면 다음 방문부터 이 체크 상태로 시작합니다. 불필요한 항목은 체크 해제 후 저장해 두면 매번 그 상태로 열립니다.',
+              'Save to start with these checks on your next visit. Uncheck items you do not need and save, and the calendar will open that way each time.',
+            )}
           </Typography>
         </DialogTitle>
         <DialogContent dividers>
@@ -534,49 +543,49 @@ function Sidebar({
             <ListItem disablePadding>
               <FormControlLabel
                 control={<Checkbox checked={settingsDraft.showBuySignals} onChange={(e) => updateSettingsDraft('showBuySignals', e.target.checked)} size="small" />}
-                label={<Typography variant="body2">매수시그널(국내)</Typography>}
+                label={<Typography variant="body2">{t('매수시그널(국내)', 'Buy signals (KR)')}</Typography>}
               />
             </ListItem>
             <ListItem disablePadding>
               <FormControlLabel
                 control={<Checkbox checked={settingsDraft.showUsBuySignals} onChange={(e) => updateSettingsDraft('showUsBuySignals', e.target.checked)} size="small" />}
-                label={<Typography variant="body2">매수시그널(미국) S&P500·나스닥</Typography>}
+                label={<Typography variant="body2">{t('매수시그널(미국) S&P500·나스닥', 'Buy signals (US) S&P 500 · Nasdaq')}</Typography>}
               />
             </ListItem>
             <ListItem disablePadding>
               <FormControlLabel
                 control={<Checkbox checked={settingsDraft.showCryptoBuySignals} onChange={(e) => updateSettingsDraft('showCryptoBuySignals', e.target.checked)} size="small" />}
-                label={<Typography variant="body2">매수시그널(코인) 업비트 주요코인</Typography>}
+                label={<Typography variant="body2">{t('매수시그널(코인) 업비트 주요코인', 'Buy signals (Crypto) Upbit top coins')}</Typography>}
               />
             </ListItem>
             <ListItem disablePadding>
               <FormControlLabel
                 control={<Checkbox checked={settingsDraft.showAptSply} onChange={(e) => updateSettingsDraft('showAptSply', e.target.checked)} size="small" />}
-                label={<Typography variant="body2">아파트 청약·분양</Typography>}
+                label={<Typography variant="body2">{t('아파트 청약·분양', 'Housing subscriptions')}</Typography>}
               />
             </ListItem>
             <ListItem disablePadding>
               <FormControlLabel
                 control={<Checkbox checked={settingsDraft.showIpo} onChange={(e) => updateSettingsDraft('showIpo', e.target.checked)} size="small" />}
-                label={<Typography variant="body2">공모주(공시 제출)</Typography>}
+                label={<Typography variant="body2">{t('공모주(공시 제출)', 'IPO (DART filings)')}</Typography>}
               />
             </ListItem>
             <ListItem disablePadding>
               <FormControlLabel
                 control={<Checkbox checked={settingsDraft.showDartPeriodic} onChange={(e) => updateSettingsDraft('showDartPeriodic', e.target.checked)} size="small" />}
-                label={<Typography variant="body2">국내기업 실적발표일</Typography>}
+                label={<Typography variant="body2">{t('국내기업 실적발표일', 'KR earnings dates')}</Typography>}
               />
             </ListItem>
             <ListItem disablePadding>
               <FormControlLabel
                 control={<Checkbox checked={settingsDraft.showFred} onChange={(e) => updateSettingsDraft('showFred', e.target.checked)} size="small" />}
-                label={<Typography variant="body2">미국 거시지표</Typography>}
+                label={<Typography variant="body2">{t('미국 거시지표', 'US macro data')}</Typography>}
               />
             </ListItem>
             <ListItem disablePadding>
               <FormControlLabel
                 control={<Checkbox checked={settingsDraft.showBok} onChange={(e) => updateSettingsDraft('showBok', e.target.checked)} size="small" />}
-                label={<Typography variant="body2">한국은행 경제통계</Typography>}
+                label={<Typography variant="body2">{t('한국은행 경제통계', 'Bank of Korea stats')}</Typography>}
               />
             </ListItem>
             <Divider sx={{ my: 1 }} />
@@ -584,7 +593,7 @@ function Sidebar({
             <ListItem disablePadding>
               <FormControlLabel
                 control={<Checkbox checked={settingsDraft.onlyMySchedules} onChange={(e) => updateSettingsDraft('onlyMySchedules', e.target.checked)} size="small" />}
-                label={<Typography variant="body2">내 일정만</Typography>}
+                label={<Typography variant="body2">{t('내 일정만', 'My events only')}</Typography>}
               />
             </ListItem>
             )}
@@ -594,9 +603,9 @@ function Sidebar({
                 control={<Checkbox checked={settingsDraft.showAllGroups} onChange={(e) => updateSettingsDraft('showAllGroups', e.target.checked)} size="small" />}
                 label={(
                   <Box>
-                    <Typography variant="body2">내 그룹 전체</Typography>
+                    <Typography variant="body2">{t('내 그룹 전체', 'All my groups')}</Typography>
                     <Typography variant="caption" color="text.secondary" display="block">
-                      처음 열 때 모든 그룹 일정을 체크합니다.
+                      {t('처음 열 때 모든 그룹 일정을 체크합니다.', 'Check all group events when opening.')}
                     </Typography>
                   </Box>
                 )}
@@ -606,10 +615,10 @@ function Sidebar({
           </List>
         </DialogContent>
         <DialogActions sx={{ px: 2, py: 1.5 }}>
-          <Button onClick={resetSettings} color="inherit" size="small">기본값</Button>
+          <Button onClick={resetSettings} color="inherit" size="small">{t('기본값', 'Reset')}</Button>
           <Box sx={{ flex: 1 }} />
-          <Button onClick={() => setSettingsOpen(false)} color="inherit" size="small">취소</Button>
-          <Button onClick={saveSettings} variant="contained" size="small">저장</Button>
+          <Button onClick={() => setSettingsOpen(false)} color="inherit" size="small">{t('취소', 'Cancel')}</Button>
+          <Button onClick={saveSettings} variant="contained" size="small">{t('저장', 'Save')}</Button>
         </DialogActions>
       </Dialog>
       <Dialog
@@ -620,28 +629,28 @@ function Sidebar({
         PaperProps={{ sx: { borderRadius: 2 } }}
       >
         <DialogTitle sx={{ pb: 1 }}>
-          <Typography fontWeight={700}>매수 시그널 설정</Typography>
+          <Typography fontWeight={700}>{t('매수 시그널 설정', 'Buy Signal Settings')}</Typography>
         </DialogTitle>
         <DialogContent dividers>
-          <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 0.5 }}>1. 추세지표</Typography>
+          <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 0.5 }}>{t('1. 추세지표', '1. Trend indicators')}</Typography>
           <List dense disablePadding sx={{ mb: 1 }}>
-            <ListItem disablePadding><FormControlLabel control={<Checkbox checked={!!signalSettingsDraft.MACD_GOLDEN_CROSS} onChange={(e) => setSignalSettingsDraft((p) => ({ ...p, MACD_GOLDEN_CROSS: e.target.checked }))} size="small" />} label={<Typography variant="body2">1) MACD골든크로스</Typography>} /></ListItem>
-            <ListItem disablePadding><FormControlLabel control={<Checkbox checked={!!signalSettingsDraft.MA_GOLDEN_CROSS} onChange={(e) => setSignalSettingsDraft((p) => ({ ...p, MA_GOLDEN_CROSS: e.target.checked }))} size="small" />} label={<Typography variant="body2">2) 단기 이평선골든크로스</Typography>} /></ListItem>
-            <ListItem disablePadding><FormControlLabel control={<Checkbox checked={!!signalSettingsDraft.PRICE_ABOVE_MA20} onChange={(e) => setSignalSettingsDraft((p) => ({ ...p, PRICE_ABOVE_MA20: e.target.checked }))} size="small" />} label={<Typography variant="body2">3) 주가 이평선돌파</Typography>} /></ListItem>
-            <ListItem disablePadding><FormControlLabel control={<Checkbox checked={!!signalSettingsDraft.MA_ALIGNMENT} onChange={(e) => setSignalSettingsDraft((p) => ({ ...p, MA_ALIGNMENT: e.target.checked }))} size="small" />} label={<Typography variant="body2">4) 정배열진입</Typography>} /></ListItem>
+            <ListItem disablePadding><FormControlLabel control={<Checkbox checked={!!signalSettingsDraft.MACD_GOLDEN_CROSS} onChange={(e) => setSignalSettingsDraft((p) => ({ ...p, MACD_GOLDEN_CROSS: e.target.checked }))} size="small" />} label={<Typography variant="body2">{t('1) MACD골든크로스', '1) MACD Golden Cross')}</Typography>} /></ListItem>
+            <ListItem disablePadding><FormControlLabel control={<Checkbox checked={!!signalSettingsDraft.MA_GOLDEN_CROSS} onChange={(e) => setSignalSettingsDraft((p) => ({ ...p, MA_GOLDEN_CROSS: e.target.checked }))} size="small" />} label={<Typography variant="body2">{t('2) 단기 이평선골든크로스', '2) Short-term MA Golden Cross')}</Typography>} /></ListItem>
+            <ListItem disablePadding><FormControlLabel control={<Checkbox checked={!!signalSettingsDraft.PRICE_ABOVE_MA20} onChange={(e) => setSignalSettingsDraft((p) => ({ ...p, PRICE_ABOVE_MA20: e.target.checked }))} size="small" />} label={<Typography variant="body2">{t('3) 주가 이평선돌파', '3) Price breaks above MA')}</Typography>} /></ListItem>
+            <ListItem disablePadding><FormControlLabel control={<Checkbox checked={!!signalSettingsDraft.MA_ALIGNMENT} onChange={(e) => setSignalSettingsDraft((p) => ({ ...p, MA_ALIGNMENT: e.target.checked }))} size="small" />} label={<Typography variant="body2">{t('4) 정배열진입', '4) Bullish MA alignment')}</Typography>} /></ListItem>
           </List>
-          <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 0.5 }}>2. 모멘텀지표</Typography>
+          <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 0.5 }}>{t('2. 모멘텀지표', '2. Momentum indicators')}</Typography>
           <List dense disablePadding sx={{ mb: 1 }}>
-            <ListItem disablePadding><FormControlLabel control={<Checkbox checked={!!signalSettingsDraft.RSI_OVERSOLD_EXIT} onChange={(e) => setSignalSettingsDraft((p) => ({ ...p, RSI_OVERSOLD_EXIT: e.target.checked }))} size="small" />} label={<Typography variant="body2">1) RSI과매도 이탈</Typography>} /></ListItem>
-            <ListItem disablePadding><FormControlLabel control={<Checkbox checked={!!signalSettingsDraft.RSI_50_CROSS} onChange={(e) => setSignalSettingsDraft((p) => ({ ...p, RSI_50_CROSS: e.target.checked }))} size="small" />} label={<Typography variant="body2">2) RSI 50선 돌파</Typography>} /></ListItem>
-            <ListItem disablePadding><FormControlLabel control={<Checkbox checked={!!signalSettingsDraft.STOCH_GOLDEN_CROSS} onChange={(e) => setSignalSettingsDraft((p) => ({ ...p, STOCH_GOLDEN_CROSS: e.target.checked }))} size="small" />} label={<Typography variant="body2">3) 스토캐스틱 골든크로스</Typography>} /></ListItem>
-            <ListItem disablePadding><FormControlLabel control={<Checkbox checked={!!signalSettingsDraft.CCI_MINUS100_CROSS} onChange={(e) => setSignalSettingsDraft((p) => ({ ...p, CCI_MINUS100_CROSS: e.target.checked }))} size="small" />} label={<Typography variant="body2">4) CCI -100선 돌파</Typography>} /></ListItem>
+            <ListItem disablePadding><FormControlLabel control={<Checkbox checked={!!signalSettingsDraft.RSI_OVERSOLD_EXIT} onChange={(e) => setSignalSettingsDraft((p) => ({ ...p, RSI_OVERSOLD_EXIT: e.target.checked }))} size="small" />} label={<Typography variant="body2">{t('1) RSI과매도 이탈', '1) RSI exits oversold')}</Typography>} /></ListItem>
+            <ListItem disablePadding><FormControlLabel control={<Checkbox checked={!!signalSettingsDraft.RSI_50_CROSS} onChange={(e) => setSignalSettingsDraft((p) => ({ ...p, RSI_50_CROSS: e.target.checked }))} size="small" />} label={<Typography variant="body2">{t('2) RSI 50선 돌파', '2) RSI crosses 50')}</Typography>} /></ListItem>
+            <ListItem disablePadding><FormControlLabel control={<Checkbox checked={!!signalSettingsDraft.STOCH_GOLDEN_CROSS} onChange={(e) => setSignalSettingsDraft((p) => ({ ...p, STOCH_GOLDEN_CROSS: e.target.checked }))} size="small" />} label={<Typography variant="body2">{t('3) 스토캐스틱 골든크로스', '3) Stochastic Golden Cross')}</Typography>} /></ListItem>
+            <ListItem disablePadding><FormControlLabel control={<Checkbox checked={!!signalSettingsDraft.CCI_MINUS100_CROSS} onChange={(e) => setSignalSettingsDraft((p) => ({ ...p, CCI_MINUS100_CROSS: e.target.checked }))} size="small" />} label={<Typography variant="body2">{t('4) CCI -100선 돌파', '4) CCI crosses -100')}</Typography>} /></ListItem>
           </List>
-          <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 0.5 }}>3. 볼리저밴드</Typography>
+          <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 0.5 }}>{t('3. 볼리저밴드', '3. Bollinger Bands')}</Typography>
           <List dense disablePadding>
-            <ListItem disablePadding><FormControlLabel control={<Checkbox checked={!!signalSettingsDraft.BOLL_LOWER_BOUNCE} onChange={(e) => setSignalSettingsDraft((p) => ({ ...p, BOLL_LOWER_BOUNCE: e.target.checked }))} size="small" />} label={<Typography variant="body2">1) 하단 밴드 반등</Typography>} /></ListItem>
-            <ListItem disablePadding><FormControlLabel control={<Checkbox checked={!!signalSettingsDraft.BOLL_SQUEEZE_BREAKOUT} onChange={(e) => setSignalSettingsDraft((p) => ({ ...p, BOLL_SQUEEZE_BREAKOUT: e.target.checked }))} size="small" />} label={<Typography variant="body2">2) 밴드폭 수축 후 돌파</Typography>} /></ListItem>
-            <ListItem disablePadding><FormControlLabel control={<Checkbox checked={!!signalSettingsDraft.BOLL_MIDLINE_RECOVERY} onChange={(e) => setSignalSettingsDraft((p) => ({ ...p, BOLL_MIDLINE_RECOVERY: e.target.checked }))} size="small" />} label={<Typography variant="body2">3) 중심선 회복</Typography>} /></ListItem>
+            <ListItem disablePadding><FormControlLabel control={<Checkbox checked={!!signalSettingsDraft.BOLL_LOWER_BOUNCE} onChange={(e) => setSignalSettingsDraft((p) => ({ ...p, BOLL_LOWER_BOUNCE: e.target.checked }))} size="small" />} label={<Typography variant="body2">{t('1) 하단 밴드 반등', '1) Lower band bounce')}</Typography>} /></ListItem>
+            <ListItem disablePadding><FormControlLabel control={<Checkbox checked={!!signalSettingsDraft.BOLL_SQUEEZE_BREAKOUT} onChange={(e) => setSignalSettingsDraft((p) => ({ ...p, BOLL_SQUEEZE_BREAKOUT: e.target.checked }))} size="small" />} label={<Typography variant="body2">{t('2) 밴드폭 수축 후 돌파', '2) Squeeze breakout')}</Typography>} /></ListItem>
+            <ListItem disablePadding><FormControlLabel control={<Checkbox checked={!!signalSettingsDraft.BOLL_MIDLINE_RECOVERY} onChange={(e) => setSignalSettingsDraft((p) => ({ ...p, BOLL_MIDLINE_RECOVERY: e.target.checked }))} size="small" />} label={<Typography variant="body2">{t('3) 중심선 회복', '3) Midline recovery')}</Typography>} /></ListItem>
           </List>
         </DialogContent>
         <DialogActions sx={{ px: 2, py: 1.5 }}>
@@ -650,17 +659,17 @@ function Sidebar({
             color="inherit"
             size="small"
           >
-            전체선택
+            {t('전체선택', 'Select all')}
           </Button>
           <Button
             onClick={() => setSignalSettingsDraft(Object.fromEntries(Object.keys(DEFAULT_FILTER_SETTINGS.signalTypeFilters).map((k) => [k, false])))}
             color="inherit"
             size="small"
           >
-            전체해제
+            {t('전체해제', 'Clear all')}
           </Button>
           <Box sx={{ flex: 1 }} />
-          <Button onClick={() => setSignalSettingsOpen(false)} color="inherit" size="small">취소</Button>
+          <Button onClick={() => setSignalSettingsOpen(false)} color="inherit" size="small">{t('취소', 'Cancel')}</Button>
           <Button
             onClick={() => {
               if (onSignalTypeFiltersChange) onSignalTypeFiltersChange(signalSettingsDraft);
@@ -669,7 +678,7 @@ function Sidebar({
             variant="contained"
             size="small"
           >
-            적용
+            {t('적용', 'Apply')}
           </Button>
         </DialogActions>
       </Dialog>

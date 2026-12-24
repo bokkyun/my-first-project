@@ -3,25 +3,27 @@ import {
 } from '@mui/material';
 import { Close, OpenInNew } from '@mui/icons-material';
 import { getRebAptDialogSections } from '../../utils/rebAptFieldLabels';
+import { useLang } from '../../i18n/langContext';
 
-function formatKoDateRange(startsAt, endsAt, allDay) {
+function formatKoDateRange(startsAt, endsAt, allDay, lang = 'ko') {
   if (!startsAt) return '';
+  const loc = lang === 'en' ? 'en-US' : 'ko-KR';
   if (allDay) {
-    const a = new Date(startsAt).toLocaleDateString('ko-KR', {
+    const a = new Date(startsAt).toLocaleDateString(loc, {
       year: 'numeric', month: 'long', day: 'numeric',
     });
     if (!endsAt || endsAt === startsAt) return a;
-    const b = new Date(endsAt).toLocaleDateString('ko-KR', {
+    const b = new Date(endsAt).toLocaleDateString(loc, {
       year: 'numeric', month: 'long', day: 'numeric',
     });
     return `${a} ~ ${b}`;
   }
-  const a = new Date(startsAt).toLocaleString('ko-KR', {
+  const a = new Date(startsAt).toLocaleString(loc, {
     year: 'numeric', month: 'long', day: 'numeric',
     hour: '2-digit', minute: '2-digit',
   });
   if (!endsAt) return a;
-  const b = new Date(endsAt).toLocaleString('ko-KR', {
+  const b = new Date(endsAt).toLocaleString(loc, {
     year: 'numeric', month: 'long', day: 'numeric',
     hour: '2-digit', minute: '2-digit',
   });
@@ -57,10 +59,11 @@ function RowItem({ label, v, k, compact }) {
  * 청약홈 API 기반(읽기 전용) 일정 상세
  */
 function ExternalAptEventDialog({ open, onClose, event }) {
+  const { lang, t } = useLang();
   if (!event || !event._rebRaw) return null;
   const raw = event._rebRaw;
   const { summary } = getRebAptDialogSections(raw);
-  const dateText = formatKoDateRange(event.starts_at, event.ends_at, event.is_all_day);
+  const dateText = formatKoDateRange(event.starts_at, event.ends_at, event.is_all_day, lang);
 
   const urlKeys = ['PBLANC_URL', 'HMPG_ADRES'];
   const pblancUrl = urlKeys.reduce((found, k) => {
@@ -75,7 +78,7 @@ function ExternalAptEventDialog({ open, onClose, event }) {
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth PaperProps={{ sx: { borderRadius: 3 } }}>
       <DialogTitle sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, pb: 1 }}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
-          <Typography fontWeight={700} sx={{ pr: 1 }}>{event.title || '아파트 청약'}</Typography>
+          <Typography fontWeight={700} sx={{ pr: 1 }}>{event.title || t('아파트 청약', 'Housing Subscription')}</Typography>
         </Box>
         <IconButton onClick={onClose} size="small"><Close /></IconButton>
       </DialogTitle>
@@ -89,7 +92,7 @@ function ExternalAptEventDialog({ open, onClose, event }) {
         {summaryFiltered.length > 0 && (
           <Box sx={{ mb: 2 }}>
             <Typography variant="overline" color="primary" sx={{ fontWeight: 700, letterSpacing: 0.5 }}>
-              주요 항목
+              {t('주요 항목', 'Key Details')}
             </Typography>
             <Paper variant="outlined" sx={{ mt: 0.5, p: 1.5, bgcolor: (t) => t.palette.mode === 'dark' ? 'action.hover' : 'grey.50' }}>
               {summaryFiltered.map((row) => (
@@ -109,12 +112,12 @@ function ExternalAptEventDialog({ open, onClose, event }) {
             endIcon={<OpenInNew />}
             sx={{ mt: 1, py: 1.2, fontWeight: 700 }}
           >
-            모집공고보기
+            {t('모집공고보기', 'View Announcement')}
           </Button>
         )}
 
         {summaryFiltered.length === 0 && !pblancUrl && (
-          <Typography variant="body2" color="text.secondary">표시할 항목이 없습니다.</Typography>
+          <Typography variant="body2" color="text.secondary">{t('표시할 항목이 없습니다.', 'No details to show.')}</Typography>
         )}
       </DialogContent>
     </Dialog>
