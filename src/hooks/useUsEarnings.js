@@ -76,9 +76,16 @@ export function useUsEarnings(enabled, viewRange) {
     ]);
     const merged = [];
     const errors = [];
-    settled.forEach((r) => {
-      if (r.status === 'fulfilled') merged.push(...r.value.events);
-      else errors.push(r.reason?.message || String(r.reason));
+    /** 아카이브에 있는 달은 아카이브(Nasdaq 원본 스냅샷)를 우선 — API(Alpha Vantage)와 날짜가 어긋나 중복 표시되는 것 방지 */
+    const archiveMonths = new Set(archive.map((ev) => String(ev._earningsRow?.date || '').slice(0, 7)));
+    const apiMonthByIndex = monthList;
+    settled.forEach((r, i) => {
+      const covered = archiveMonths.has(apiMonthByIndex[i]);
+      if (r.status === 'fulfilled') {
+        if (!covered) merged.push(...r.value.events);
+      } else if (!covered) {
+        errors.push(r.reason?.message || String(r.reason));
+      }
     });
     if (archive.length > 0) {
       const wanted = new Set(monthList);
