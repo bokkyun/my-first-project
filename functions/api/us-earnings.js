@@ -220,21 +220,32 @@ export async function onRequestGet(context) {
   /** 진단용: /api/us-earnings?debug=1&date=YYYY-MM-DD — 나스닥 1일치만 조회해 소요 시간·상태를 반환 */
   if (url.searchParams.get('debug') === '1') {
     const d = String(url.searchParams.get('date') || new Date().toISOString().slice(0, 10));
+    const src = String(url.searchParams.get('src') || 'nasdaq');
     const t0 = Date.now();
+    let target = `${NASDAQ_EARNINGS_URL}?date=${encodeURIComponent(d)}`;
+    let headers = {
+      'User-Agent': UA,
+      Accept: 'application/json, text/plain, */*',
+      'Accept-Language': 'en-US,en;q=0.9',
+      Origin: 'https://www.nasdaq.com',
+      Referer: 'https://www.nasdaq.com/',
+    };
+    if (src === 'av') {
+      target = ALPHA_VANTAGE_URL;
+      headers = { 'User-Agent': UA, Accept: 'text/csv, text/plain, */*' };
+    } else if (src === 'nasdaq_min') {
+      headers = { Accept: 'application/json' };
+    } else if (src === 'nasdaq_ua') {
+      headers = { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15' };
+    } else if (src === 'nasdaq_www') {
+      target = `https://www.nasdaq.com/api/calendar/earnings?date=${encodeURIComponent(d)}`;
+    }
     try {
-      const res = await fetch(`${NASDAQ_EARNINGS_URL}?date=${encodeURIComponent(d)}`, {
-        headers: {
-          'User-Agent': UA,
-          Accept: 'application/json, text/plain, */*',
-          'Accept-Language': 'en-US,en;q=0.9',
-          Origin: 'https://www.nasdaq.com',
-          Referer: 'https://www.nasdaq.com/',
-        },
-      });
+      const res = await fetch(target, { headers });
       const text = await res.text();
-      return jsonResponse({ ok: true, date: d, status: res.status, ms: Date.now() - t0, bytes: text.length, sample: text.slice(0, 240) }, 200, 0);
+      return jsonResponse({ ok: true, src, date: d, status: res.status, ms: Date.now() - t0, bytes: text.length, sample: text.slice(0, 240) }, 200, 0);
     } catch (e) {
-      return jsonResponse({ ok: false, date: d, ms: Date.now() - t0, name: e?.name, message: e?.message, error: String(e) }, 200, 0);
+      return jsonResponse({ ok: false, src, date: d, ms: Date.now() - t0, name: e?.name, message: e?.message, error: String(e) }, 200, 0);
     }
   }
   const month = String(url.searchParams.get('month') || '').trim();
