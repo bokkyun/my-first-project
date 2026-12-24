@@ -217,6 +217,26 @@ function dedupe(rows) {
 
 export async function onRequestGet(context) {
   const url = new URL(context.request.url);
+  /** 진단용: /api/us-earnings?debug=1&date=YYYY-MM-DD — 나스닥 1일치만 조회해 소요 시간·상태를 반환 */
+  if (url.searchParams.get('debug') === '1') {
+    const d = String(url.searchParams.get('date') || new Date().toISOString().slice(0, 10));
+    const t0 = Date.now();
+    try {
+      const res = await fetch(`${NASDAQ_EARNINGS_URL}?date=${encodeURIComponent(d)}`, {
+        headers: {
+          'User-Agent': UA,
+          Accept: 'application/json, text/plain, */*',
+          'Accept-Language': 'en-US,en;q=0.9',
+          Origin: 'https://www.nasdaq.com',
+          Referer: 'https://www.nasdaq.com/',
+        },
+      });
+      const text = await res.text();
+      return jsonResponse({ ok: true, date: d, status: res.status, ms: Date.now() - t0, bytes: text.length, sample: text.slice(0, 240) }, 200, 0);
+    } catch (e) {
+      return jsonResponse({ ok: false, date: d, ms: Date.now() - t0, name: e?.name, message: e?.message, error: String(e) }, 200, 0);
+    }
+  }
   const month = String(url.searchParams.get('month') || '').trim();
   if (!MONTH_RE.test(month)) {
     return jsonResponse({ ok: false, error: 'month 파라미터는 YYYY-MM 형식이어야 합니다.' }, 400, 0);
