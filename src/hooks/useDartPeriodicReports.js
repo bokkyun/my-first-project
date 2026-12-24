@@ -8,24 +8,21 @@ import {
   buildDartListQuery,
 } from '../utils/opendartIpoApi';
 
+/**
+ * 국내기업 실적발표 = 거래소 공정공시(I002) 중 «영업(잠정)실적(공정공시)» 계열만.
+ *
+ * 이전에는 정기공시(A·A001/A003)와 거래소 수시공시(I·I001)를 함께 불러왔는데,
+ *   · DART list.json 이 pblntf_ty 와 pblntf_detail_ty 를 함께 주면 상세유형을 무시해
+ *     사업보고서·분기보고서·수시공시 전체가 «실적»으로 쏟아졌고,
+ *   · 공정공시(I002)만 단독으로 지정하면 실제 실적발표(잠정실적)만 정확히 조회됩니다.
+ * (I002 단독 조회: 2026-11 약 388건, 2026-12 16건)
+ */
 const STREAMS = [
   {
-    key: 'annual',
-    pblntf_ty: 'A',
-    pblntf_detail_ty: 'A001',
-    kindLabel: '사업보고서',
-  },
-  {
-    key: 'quarterly',
-    pblntf_ty: 'A',
-    pblntf_detail_ty: 'A003',
-    kindLabel: '분기보고서',
-  },
-  {
     key: 'provisional',
-    pblntf_ty: 'I',
-    pblntf_detail_ty: 'I001',
-    kindLabel: '잠정실적',
+    pblntf_ty: null,
+    pblntf_detail_ty: 'I002',
+    kindLabel: '실적발표',
     filterRow: isDartProvisionalEarningsRow,
   },
 ];
@@ -43,8 +40,8 @@ function periodicMaxPages() {
 }
 
 /**
- * Open DART — 국내기업 사업보고서(A001)·분기보고서(A003)·잠정실적(I001 중 제목 필터)
- * 공모주(list C001)와 별도 플래그.
+ * Open DART — 국내기업 실적발표(거래소 공정공시 I002 중 «영업(잠정)실적» 계열)
+ * 공모주(list C001)와 별도 플래그. 시장 구분 태그는 market:'KR'.
  *
  * @param {boolean} enabled
  * @param {{ start: Date, end: Date }|null} viewRange
@@ -104,8 +101,21 @@ export function useDartPeriodicReports(enabled, viewRange) {
         seen.add(ev.id);
         return true;
       });
+      /** 같은 날 같은 회사에 연결·별도 공시가 함께 오면 한 건으로 합친다(연결재무제표기준 우선) */
+      const byCorpDay = new Map();
+      for (const ev of deduped) {
+        const day = String(ev.starts_at || '').slice(0, 10);
+        const corp = ev._dartRaw?.stock_code || ev.title;
+        const key = `${day}|${corp}`;
+        const prev = byCorpDay.get(key);
+        if (!prev) {
+          byCorpDay.set(key, ev);
+        } else if (!String(prev._dartRaw?.report_nm || '').includes('연결') && String(ev._dartRaw?.report_nm || '').includes('연결')) {
+          byCorpDay.set(key, ev);
+        }
+      }
 
-      setRawEvents(deduped);
+      setRawEvents([...byCorpDay.values()]);
       if (errors.length === STREAMS.length) {
         setFetchError(errors.join(' · '));
       } else if (errors.length > 0) {

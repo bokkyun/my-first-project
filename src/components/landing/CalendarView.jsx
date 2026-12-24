@@ -559,7 +559,8 @@ function CalendarView({
             const ex = arg.event.extendedProps;
             const nickname = ex.creatorNickname;
             const isIpo = ex._external === 'ipo' || ex._external === 'summary-ipo';
-            const isDartReport = ex._external === 'dart-report' || ex._external === 'summary-dart';
+            const isDartReport = ex._external === 'dart-report' || ex._external === 'summary-dart'
+              || ex._external === 'us-earnings' || ex._external === 'summary-us-earnings';
             const isAptSummary = ex._external === 'summary-apt';
             const isSignalSummary = ex._external === 'summary-signal'
               || ex._external === 'summary-us'

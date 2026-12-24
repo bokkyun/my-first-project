@@ -21,6 +21,7 @@ const DEFAULT_FILTER_SETTINGS = {
   showAptSply: true,
   showIpo: true,
   showDartPeriodic: true,
+  showUsEarnings: true,
   showFred: true,
   showBok: true,
   showBuySignals: true,
@@ -77,6 +78,8 @@ function Sidebar({
   onShowIpoChange,
   showDartPeriodic = false,
   onShowDartPeriodicChange,
+  showUsEarnings = true,
+  onShowUsEarningsChange,
   showFred = true,
   onShowFredChange,
   showBok = true,
@@ -179,20 +182,49 @@ function Sidebar({
           />
         </ListItem>
       )}
-      {onShowDartPeriodicChange && (
+      {/* 국내기업 실적발표 — 한국어 모드 전용(영어 모드는 미국 실적만 노출) */}
+      {onShowDartPeriodicChange && lang !== 'en' && (
         <ListItem disablePadding sx={{ mb: 0.25 }}>
           <FormControlLabel
-            sx={{ alignItems: 'center', m: 0 }}
+            sx={{ alignItems: 'flex-start', m: 0 }}
             control={(
               <Checkbox
                 checked={showDartPeriodic}
                 onChange={(e) => onShowDartPeriodicChange(e.target.checked)}
                 size="small"
-                sx={{ py: 0.25 }}
+                sx={{ py: 0.25, alignSelf: 'flex-start', mt: 0.125 }}
               />
             )}
             label={(
-              <Typography variant="body2" fontWeight={600}>{t('국내기업 실적발표일', 'KR earnings dates')}</Typography>
+              <Box>
+                <Typography variant="body2" fontWeight={600} sx={{ lineHeight: 1.28 }}>{t('국내기업 실적발표일', 'KR earnings dates')}</Typography>
+                <Typography variant="caption" color="text.secondary" display="block" sx={{ lineHeight: 1.12, mt: 0.1 }}>
+                  {t('잠정실적 공시일(DART)', 'Provisional earnings (DART)')}
+                </Typography>
+              </Box>
+            )}
+          />
+        </ListItem>
+      )}
+      {onShowUsEarningsChange && (
+        <ListItem disablePadding sx={{ mb: 0.25 }}>
+          <FormControlLabel
+            sx={{ alignItems: 'flex-start', m: 0 }}
+            control={(
+              <Checkbox
+                checked={showUsEarnings}
+                onChange={(e) => onShowUsEarningsChange(e.target.checked)}
+                size="small"
+                sx={{ py: 0.25, alignSelf: 'flex-start', mt: 0.125 }}
+              />
+            )}
+            label={(
+              <Box>
+                <Typography variant="body2" fontWeight={600} sx={{ lineHeight: 1.28 }}>{t('미국기업 실적발표일', 'US earnings dates')}</Typography>
+                <Typography variant="caption" color="text.secondary" display="block" sx={{ lineHeight: 1.12, mt: 0.1 }}>
+                  {t('S&P500·나스닥100 주요기업', 'S&P 500 · Nasdaq 100')}
+                </Typography>
+              </Box>
             )}
           />
         </ListItem>
@@ -570,10 +602,18 @@ function Sidebar({
                 label={<Typography variant="body2">{t('공모주(공시 제출)', 'IPO (DART filings)')}</Typography>}
               />
             </ListItem>
+            {lang !== 'en' && (
             <ListItem disablePadding>
               <FormControlLabel
                 control={<Checkbox checked={settingsDraft.showDartPeriodic} onChange={(e) => updateSettingsDraft('showDartPeriodic', e.target.checked)} size="small" />}
                 label={<Typography variant="body2">{t('국내기업 실적발표일', 'KR earnings dates')}</Typography>}
+              />
+            </ListItem>
+            )}
+            <ListItem disablePadding>
+              <FormControlLabel
+                control={<Checkbox checked={settingsDraft.showUsEarnings !== false} onChange={(e) => updateSettingsDraft('showUsEarnings', e.target.checked)} size="small" />}
+                label={<Typography variant="body2">{t('미국기업 실적발표일 (S&P500·나스닥100)', 'US earnings dates (S&P 500 · Nasdaq 100)')}</Typography>}
               />
             </ListItem>
             <ListItem disablePadding>

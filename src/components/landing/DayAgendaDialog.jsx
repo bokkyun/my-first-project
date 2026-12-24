@@ -27,7 +27,8 @@ import { localizeSignalName } from '../../i18n/signalLabels';
 const SUMMARY_TYPES = {
   ipo:    { label: '공모주', labelEn: 'IPO', color: '#1b5e20', match: (ev) => ev._external === 'ipo' },
   apt:    { label: '아파트청약', labelEn: 'Subscriptions', color: '#0d47a1', match: (ev) => ev._external === 'reb-apt' || ev._external === 'reb-odcloud' },
-  dart:   { label: '실적발표', labelEn: 'Earnings', color: '#1565c0', match: (ev) => ev._external === 'dart-report' },
+  dart:   { label: '국내 실적발표', labelEn: 'KR earnings', color: '#1565c0', match: (ev) => ev._external === 'dart-report' },
+  usEarnings: { label: '미국 실적발표', labelEn: 'US earnings', color: '#0277bd', match: (ev) => ev._external === 'us-earnings' },
   signal: {
     label: '매수신호',
     labelEn: 'Buy signals',
@@ -315,6 +316,59 @@ function DayAgendaDialog({
                       secondary={lang === 'en'
                         ? `${isBuy ? 'Buy' : 'Sell'} · ${Number(row?.quantity || 0).toLocaleString()} shares`
                         : `${isBuy ? '매수' : '매도'} · ${Number(row?.quantity || 0).toLocaleString()}주`}
+                      primaryTypographyProps={{ fontWeight: 600, fontSize: '0.9rem' }}
+                      secondaryTypographyProps={{ fontSize: '0.78rem', color: 'text.secondary' }}
+                    />
+                  </ListItemButton>
+                );
+              })}
+            </List>
+          ) : subType === 'usEarnings' ? (
+            <List disablePadding>
+              {subEvents.map((ev) => {
+                const r = ev._earningsRow || {};
+                const timing = r.time === 'BMO'
+                  ? t('장 시작 전', 'Pre-market')
+                  : r.time === 'AMC'
+                    ? t('장 마감 후', 'After-hours')
+                    : t('시간 미정', 'Time TBD');
+                const eps = Number.isFinite(Number(r.epsForecast)) && r.epsForecast != null
+                  ? `${Number(r.epsForecast) < 0 ? '-' : ''}$${Math.abs(Number(r.epsForecast)).toFixed(2)}`
+                  : null;
+                return (
+                  <ListItemButton
+                    key={ev.id}
+                    onClick={() => { handleSubClose(); onEventPick(ev); }}
+                    sx={{ borderRadius: 1.5, mb: 0.5, alignItems: 'flex-start', pl: 1.25, py: 1.25,
+                      '&:hover': { bgcolor: 'action.hover' } }}
+                  >
+                    <Box sx={{ width: 3, alignSelf: 'stretch', minHeight: 36, borderRadius: 2, bgcolor: subInfo?.color || '#0277bd', mr: 1.5, flexShrink: 0 }} />
+                    <ListItemText
+                      primary={r.name || displayTitle(ev)}
+                      secondary={[r.symbol, timing, eps ? `${lang === 'en' ? 'EPS est.' : 'EPS 예상'} ${eps}` : null].filter(Boolean).join(' · ')}
+                      primaryTypographyProps={{ fontWeight: 600, fontSize: '0.9rem' }}
+                      secondaryTypographyProps={{ fontSize: '0.78rem', color: 'text.secondary' }}
+                    />
+                  </ListItemButton>
+                );
+              })}
+            </List>
+          ) : subType === 'dart' ? (
+            <List disablePadding>
+              {subEvents.map((ev) => {
+                const raw = ev._dartRaw || {};
+                const reportNm = String(raw.report_nm || '').trim();
+                return (
+                  <ListItemButton
+                    key={ev.id}
+                    onClick={() => { handleSubClose(); onEventPick(ev); }}
+                    sx={{ borderRadius: 1.5, mb: 0.5, alignItems: 'flex-start', pl: 1.25, py: 1.25,
+                      '&:hover': { bgcolor: 'action.hover' } }}
+                  >
+                    <Box sx={{ width: 3, alignSelf: 'stretch', minHeight: 36, borderRadius: 2, bgcolor: subInfo?.color || '#1565c0', mr: 1.5, flexShrink: 0 }} />
+                    <ListItemText
+                      primary={displayTitle(ev)}
+                      secondary={[raw.stock_code, reportNm].filter(Boolean).join(' · ')}
                       primaryTypographyProps={{ fontWeight: 600, fontSize: '0.9rem' }}
                       secondaryTypographyProps={{ fontSize: '0.78rem', color: 'text.secondary' }}
                     />

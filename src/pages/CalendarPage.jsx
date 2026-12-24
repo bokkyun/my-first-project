@@ -17,6 +17,7 @@ import { useNotifications } from '../hooks/useNotifications';
 import { useRebAptSplyEvents } from '../hooks/useRebAptSplyEvents';
 import { useDartIpoEvents } from '../hooks/useDartIpoEvents';
 import { useDartPeriodicReports } from '../hooks/useDartPeriodicReports';
+import { useUsEarnings } from '../hooks/useUsEarnings';
 import { useFredEconomicEvents } from '../hooks/useFredEconomicEvents';
 import { useBokEconomicEvents } from '../hooks/useBokEconomicEvents';
 import { useSignalEvents } from '../hooks/useSignalEvents';
@@ -28,6 +29,7 @@ import EventDialog from '../components/landing/EventDialog';
 import EventDetailDialog from '../components/landing/EventDetailDialog';
 import ExternalAptEventDialog from '../components/landing/ExternalAptEventDialog';
 import ExternalIpoEventDialog from '../components/landing/ExternalIpoEventDialog';
+import ExternalUsEarningsEventDialog from '../components/landing/ExternalUsEarningsEventDialog';
 import ExternalFredEventDialog from '../components/landing/ExternalFredEventDialog';
 import ExternalSignalEventDialog from '../components/landing/ExternalSignalEventDialog';
 import DayAgendaDialog from '../components/landing/DayAgendaDialog';
@@ -56,6 +58,7 @@ const DEFAULT_SIDEBAR_FILTERS = {
   showAptSply: true,
   showIpo: true,
   showDartPeriodic: true,
+  showUsEarnings: true,
   showFred: true,
   showBok: true,
   showBuySignals: true,
@@ -159,6 +162,7 @@ function CalendarPage() {
   const [showAptSply, setShowAptSply] = useState(() => readSidebarDefaultFilters().showAptSply);
   const [showIpo, setShowIpo] = useState(() => readSidebarDefaultFilters().showIpo);
   const [showDartPeriodic, setShowDartPeriodic] = useState(() => readSidebarDefaultFilters().showDartPeriodic);
+  const [showUsEarnings, setShowUsEarnings] = useState(() => readSidebarDefaultFilters().showUsEarnings);
   const [showFred, setShowFred] = useState(() => readSidebarDefaultFilters().showFred);
   const [showBok, setShowBok] = useState(() => readSidebarDefaultFilters().showBok);
   const [showBuySignals, setShowBuySignals] = useState(() => readSidebarDefaultFilters().showBuySignals);
@@ -188,6 +192,8 @@ function CalendarPage() {
   const [selectedAptEvent, setSelectedAptEvent] = useState(null);
   const [ipoDetailOpen, setIpoDetailOpen] = useState(false);
   const [selectedIpoEvent, setSelectedIpoEvent] = useState(null);
+  const [usEarningsDetailOpen, setUsEarningsDetailOpen] = useState(false);
+  const [selectedUsEarningsEvent, setSelectedUsEarningsEvent] = useState(null);
   const [fredDetailOpen, setFredDetailOpen] = useState(false);
   const [selectedFredEvent, setSelectedFredEvent] = useState(null);
   const [signalDetailOpen, setSignalDetailOpen] = useState(false);
@@ -215,7 +221,10 @@ function CalendarPage() {
   const { events, createEvent, updateEvent, deleteEvent } = useEvents(user?.id, visibleGroupIds);
   const { events: aptSplyList, error: aptSplyError } = useRebAptSplyEvents(showAptSply, viewRange);
   const { events: ipoList, error: ipoError } = useDartIpoEvents(showIpo, viewRange);
-  const { events: dartPeriodicList, error: dartPeriodicError } = useDartPeriodicReports(showDartPeriodic, viewRange);
+  /** 국내 실적발표(잠정실적 공시)는 한국어 모드에서만 표시 — 영어 모드는 미국 실적만 */
+  const showKrEarnings = showDartPeriodic && lang !== 'en';
+  const { events: dartPeriodicList, error: dartPeriodicError } = useDartPeriodicReports(showKrEarnings, viewRange);
+  const { events: usEarningsList, error: usEarningsError } = useUsEarnings(showUsEarnings, viewRange);
   const {
     events: fredCalendarEvents,
     loading: fredLoading,
@@ -305,14 +314,15 @@ function CalendarPage() {
     }
     if (showAptSply) list.push(...aptSplyList);
     if (showIpo) list.push(...ipoList);
-    if (showDartPeriodic) list.push(...dartPeriodicList);
+    if (showKrEarnings) list.push(...dartPeriodicList);
+    if (showUsEarnings) list.push(...usEarningsList);
     if (showFred) list.push(...fredCalendarEvents);
     if (showBok) list.push(...bokCalendarEvents);
     if (showBuySignals) list.push(...krSignalEvents);
     if (showUsBuySignals) list.push(...usSignalEvents);
     if (showCryptoBuySignals) list.push(...cryptoSignalEvents);
     return list;
-  }, [events, user?.id, expenseCalendarEvents, stockTradeCalendarEvents, aptSplyList, showAptSply, ipoList, showIpo, dartPeriodicList, showDartPeriodic, showFred, fredCalendarEvents, showBok, bokCalendarEvents, showBuySignals, krSignalEvents, showUsBuySignals, usSignalEvents, showCryptoBuySignals, cryptoSignalEvents]);
+  }, [events, user?.id, expenseCalendarEvents, stockTradeCalendarEvents, aptSplyList, showAptSply, ipoList, showIpo, dartPeriodicList, showKrEarnings, usEarningsList, showUsEarnings, showFred, fredCalendarEvents, showBok, bokCalendarEvents, showBuySignals, krSignalEvents, showUsBuySignals, usSignalEvents, showCryptoBuySignals, cryptoSignalEvents]);
 
   /** 표시 중인 뷰 구간에 속하는 일정만(월 뷰에서는 해당 월만, 전·익월 칸 제외) + 공모주·청약·실적은 날짜별 요약 */
   const calendarEventsForGrid = useMemo(() => {
@@ -327,6 +337,7 @@ function CalendarPage() {
       let typeKey;
       if (ext === 'ipo') typeKey = 'ipo';
       else if (ext === 'dart-report') typeKey = 'dart';
+      else if (ext === 'us-earnings') typeKey = 'usEarnings';
       else if (ext === 'reb-apt' || ext === 'reb-odcloud') typeKey = 'apt';
       else if (ext === 'signal') {
         /** 국내·미국·코인 모두 날짜별 요약(매수신호·🇺🇸시그널·코인 N건) */
@@ -355,23 +366,23 @@ function CalendarPage() {
     }
 
     const COLOR_MAP = {
-      ipo: '#1b5e20', dart: '#0d47a1', apt: '#0d47a1',
+      ipo: '#1b5e20', dart: '#0d47a1', usEarnings: '#0277bd', apt: '#0d47a1',
       signal: '#e65100', us: '#283593', crypto: '#f7931a', expense: '#c62828',
       'stock-trade': '#00695c',
     };
     const LABEL_MAP = lang === 'en'
       ? {
-        ipo: 'IPO', dart: 'Earnings', apt: 'Subscriptions',
+        ipo: 'IPO', dart: 'KR earnings', usEarnings: 'US earnings', apt: 'Subscriptions',
         signal: 'Buy signals', us: '🇺🇸 Signals', crypto: 'Crypto', expense: 'Expenses',
         'stock-trade': 'Trades',
       }
       : {
-        ipo: '공모', dart: '실적', apt: '청약',
+        ipo: '공모', dart: '국내 실적', usEarnings: '미국 실적', apt: '청약',
         signal: '매수신호', us: '🇺🇸시그널', crypto: '코인', expense: '지출',
         'stock-trade': '체결',
       };
     const EXT_MAP = {
-      ipo: 'summary-ipo', dart: 'summary-dart', apt: 'summary-apt',
+      ipo: 'summary-ipo', dart: 'summary-dart', usEarnings: 'summary-us-earnings', apt: 'summary-apt',
       signal: 'summary-signal', us: 'summary-us', crypto: 'summary-crypto',
       expense: 'summary-expense',
       'stock-trade': 'summary-stock-trade',
@@ -436,6 +447,7 @@ function CalendarPage() {
     setShowAptSply(normalized.showAptSply);
     setShowIpo(normalized.showIpo);
     setShowDartPeriodic(normalized.showDartPeriodic);
+    setShowUsEarnings(normalized.showUsEarnings);
     setShowFred(normalized.showFred);
     setShowBok(normalized.showBok);
     setShowBuySignals(normalized.showBuySignals);
@@ -486,6 +498,11 @@ function CalendarPage() {
     if (ev._external === 'ipo' || ev._external === 'dart-report') {
       setSelectedIpoEvent(ev);
       setIpoDetailOpen(true);
+      return;
+    }
+    if (ev._external === 'us-earnings') {
+      setSelectedUsEarningsEvent(ev);
+      setUsEarningsDetailOpen(true);
       return;
     }
     if (ev._external === 'fred' || ev._external === 'bok') {
@@ -572,10 +589,16 @@ function CalendarPage() {
   }, [showIpo, ipoError, t]);
 
   useEffect(() => {
-    if (showDartPeriodic && dartPeriodicError) {
-      setSnack({ open: true, msg: t(`공시(DART): ${dartPeriodicError}`, `Filings (DART): ${dartPeriodicError}`), severity: 'warning' });
+    if (showKrEarnings && dartPeriodicError) {
+      setSnack({ open: true, msg: t(`국내 실적(DART): ${dartPeriodicError}`, `KR earnings (DART): ${dartPeriodicError}`), severity: 'warning' });
     }
-  }, [showDartPeriodic, dartPeriodicError, t]);
+  }, [showKrEarnings, dartPeriodicError, t]);
+
+  useEffect(() => {
+    if (showUsEarnings && usEarningsError) {
+      setSnack({ open: true, msg: t(`미국 실적: ${usEarningsError}`, `US earnings: ${usEarningsError}`), severity: 'warning' });
+    }
+  }, [showUsEarnings, usEarningsError, t]);
 
   useEffect(() => {
     if (user?.id && stockProfitError) {
@@ -727,6 +750,8 @@ function CalendarPage() {
           onShowIpoChange={setShowIpo}
           showDartPeriodic={showDartPeriodic}
           onShowDartPeriodicChange={setShowDartPeriodic}
+          showUsEarnings={showUsEarnings}
+          onShowUsEarningsChange={setShowUsEarnings}
           showFred={showFred}
           onShowFredChange={setShowFred}
           showBok={showBok}
@@ -889,6 +914,12 @@ function CalendarPage() {
         open={ipoDetailOpen}
         onClose={() => { setIpoDetailOpen(false); setSelectedIpoEvent(null); }}
         event={selectedIpoEvent}
+      />
+
+      <ExternalUsEarningsEventDialog
+        open={usEarningsDetailOpen}
+        onClose={() => { setUsEarningsDetailOpen(false); setSelectedUsEarningsEvent(null); }}
+        event={selectedUsEarningsEvent}
       />
 
       <ExternalFredEventDialog

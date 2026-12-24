@@ -50,6 +50,10 @@ function buildEventSearchBlob(ev) {
   if (dart && typeof dart === 'object') {
     chunks.push(dart.report_nm, dart.corp_name, dart.flr_nm, dart.stock_code, dart.rcept_no);
   }
+  const earn = ev._earningsRow;
+  if (earn && typeof earn === 'object') {
+    chunks.push(earn.symbol, earn.name, earn.date, earn.fiscalQuarterEnding);
+  }
   const reb = ev._rebRaw;
   if (reb && typeof reb === 'object') {
     chunks.push(

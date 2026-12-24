@@ -86,10 +86,17 @@ export function mapDartListItemToCalendarEvent(row, index) {
   };
 }
 
-/** 거래소 수시공시(I001) 중 보고서명에 잠정실적이 포함된 건만 */
+/**
+ * 거래소 공정공시(I002) 중 «실적 발표» — 보고서명에 `(잠정)실적` 이 들어간 건만.
+ *   · 영업(잠정)실적(공정공시) / 연결재무제표기준영업(잠정)실적(공정공시)
+ *   · [첨부정정]·[기재정정] 접두어는 포함되지만, «실적 전망(공정공시)» 은 제외된다.
+ *   · 철회(rm 에 '철') 된 공시는 제외.
+ */
 export function isDartProvisionalEarningsRow(row) {
-  const nm = row && row.report_nm != null ? String(row.report_nm).trim() : '';
+  const nm = row && row.report_nm != null ? String(row.report_nm).replace(/\s+/g, '') : '';
   if (!nm) return false;
+  if (String(row.rm || '').includes('철')) return false;
+  if (nm.includes('(잠정)실적')) return true;
   return nm.includes('잠정실적');
 }
 
@@ -117,6 +124,7 @@ export function mapDartReportRowToCalendarEvent(row, index, { kindLabel }) {
     ends_at: ends,
     is_all_day: true,
     color: '#0d47a1',
+    market: 'KR',
     _external: 'dart-report',
     _dartReportKind: kindLabel,
     _dartRaw: row,
@@ -172,6 +180,10 @@ export function parseDartListResponse(json) {
   if (!json || typeof json !== 'object') {
     return { list: [], error: '빈 응답입니다.', totalPage: 0 };
   }
+  if (String(json.status) === '013') {
+    /** 013 = 조회된 데이터 없음(정상) — 공시가 없는 달에 오류로 표시하지 않는다 */
+    return { list: [], error: null, totalPage: 0 };
+  }
   if (String(json.status) !== '000') {
     return {
       list: [],
@@ -199,19 +211,28 @@ export async function fetchDartListAllPages(path, ymd, maxPages = 25, fetchImpl 
   if (!key) {
     return { items: [], error: 'DART API 인증키가 없습니다. VITE_DART_CRTFC_KEY 를 설정하세요.' };
   }
-  const pblntfTy = (queryOverrides?.pblntf_ty || import.meta.env.VITE_DART_PBLNTF_TY || 'C').trim() || 'C';
+  /** queryOverrides 에 pblntf_ty: null 을 넘기면 pblntf_ty 없이 pblntf_detail_ty 만 보낸다.
+   *  (DART list.json 은 pblntf_ty 와 pblntf_detail_ty 를 함께 주면 상세유형 필터를 무시하는 동작이 있어,
+   *   실적 공시는 pblntf_detail_ty=I002 만으로 조회한다.) */
+  const hasTyOverride = queryOverrides != null && Object.prototype.hasOwnProperty.call(queryOverrides, 'pblntf_ty');
+  const pblntfTy = hasTyOverride
+    ? String(queryOverrides.pblntf_ty ?? '').trim()
+    : ((import.meta.env.VITE_DART_PBLNTF_TY || 'C').trim() || 'C');
   const detailTy = (queryOverrides?.pblntf_detail_ty || import.meta.env.VITE_DART_PBLNTF_DETAIL_TY || 'C001').trim() || 'C001';
   const pageCount = String(import.meta.env.VITE_DART_PAGE_COUNT || '100');
 
-  const buildQs = (pageNo) => new URLSearchParams({
-    crtfc_key: key,
-    pblntf_ty: pblntfTy,
-    pblntf_detail_ty: detailTy,
-    bgn_de: ymd.bgn_de,
-    end_de: ymd.end_de,
-    page_no: String(pageNo),
-    page_count: pageCount,
-  }).toString();
+  const buildQs = (pageNo) => {
+    const qs = new URLSearchParams({
+      crtfc_key: key,
+      bgn_de: ymd.bgn_de,
+      end_de: ymd.end_de,
+      page_no: String(pageNo),
+      page_count: pageCount,
+    });
+    if (pblntfTy) qs.set('pblntf_ty', pblntfTy);
+    if (detailTy) qs.set('pblntf_detail_ty', detailTy);
+    return qs.toString();
+  };
 
   const fetchOne = async (pageNo) => {
     const url = toDartAbsoluteUrl(path, buildQs(pageNo));

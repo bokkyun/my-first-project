@@ -25,6 +25,7 @@ export function eventPassesSidebarCalendarFilters(ev, {
     || ev._external === 'reb-odcloud'
     || ev._external === 'ipo'
     || ev._external === 'dart-report'
+    || ev._external === 'us-earnings'
     || ev._external === 'fred'
     || ev._external === 'bok'
     || ev._external === 'signal';
