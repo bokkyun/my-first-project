@@ -131,6 +131,7 @@ async function fetchNasdaqDay(date) {
       Referer: 'https://www.nasdaq.com/',
     },
     cf: { cacheTtl: 21600, cacheEverything: true },
+    signal: AbortSignal.timeout(5000),
   });
   if (!res.ok) throw new Error(`nasdaq ${res.status}`);
   const json = await res.json();
@@ -163,6 +164,13 @@ function mapNasdaqRow(row, date) {
   };
 }
 
+/** Alpha Vantage 회사명은 전부 대문자(APPLE INC) — 표시용으로 Title Case 로 바꿔 준다 */
+function prettifyName(raw) {
+  const s = String(raw || '').trim();
+  if (!s || s !== s.toUpperCase()) return s;
+  return s.split(/\s+/).map((w) => (/^[A-Z0-9&.\-\/]+$/.test(w) && w.length <= 3 ? w : w.charAt(0) + w.slice(1).toLowerCase())).join(' ');
+}
+
 /** Alpha Vantage EARNINGS_CALENDAR CSV 폴백 (3개월 전망) */
 async function fetchAlphaVantageMonth(month) {
   const res = await fetch(ALPHA_VANTAGE_URL, {
@@ -186,7 +194,7 @@ async function fetchAlphaVantageMonth(month) {
     out.push({
       date: reportDate,
       symbol,
-      name: String(nameRaw || symbol).trim(),
+      name: prettifyName(nameRaw) || symbol,
       time: mapTiming(timeOfTheDay),
       epsForecast: eps,
       epsForecastRaw: eps != null ? `$${eps}` : null,
@@ -254,26 +262,44 @@ export async function onRequestGet(context) {
   }
 
   const days = weekdaysOfMonth(month);
-  const settled = await Promise.allSettled(days.map((d) => fetchNasdaqDay(d)));
   const failedDays = [];
   const collected = [];
-  settled.forEach((s, i) => {
-    if (s.status === 'fulfilled') {
-      for (const row of s.value) {
-        const ev = mapNasdaqRow(row, days[i]);
+  let nasdaqError = null;
+
+  /** 첫 날짜로 먼저 찔러 본다 — Cloudflare 에서 api.nasdaq.com 이 막히는 경우(520) 23일치를 헛되이 시도하지 않는다 */
+  if (days.length > 0) {
+    try {
+      const firstRows = await fetchNasdaqDay(days[0]);
+      for (const row of firstRows) {
+        const ev = mapNasdaqRow(row, days[0]);
         if (ev) collected.push(ev);
       }
-    } else {
-      failedDays.push(days[i]);
+      if (days.length > 1) {
+        const settled = await Promise.allSettled(days.slice(1).map((d) => fetchNasdaqDay(d)));
+        settled.forEach((s, i) => {
+          const d = days[i + 1];
+          if (s.status === 'fulfilled') {
+            for (const row of s.value) {
+              const ev = mapNasdaqRow(row, d);
+              if (ev) collected.push(ev);
+            }
+          } else {
+            failedDays.push(d);
+          }
+        });
+      }
+    } catch (e) {
+      nasdaqError = e?.message || String(e);
+      failedDays.push(...days);
     }
-  });
+  }
 
   let events = dedupe(collected);
   let source = 'nasdaq';
   let fallbackError = null;
 
-  // Nasdaq 이 실패했거나(모든 날짜) 결과가 비었을 때만 Alpha Vantage 폴백
-  if (events.length === 0 && (failedDays.length > 0 || settled.length === 0)) {
+  // Nasdaq 결과가 비었거나 막혔을 때 Alpha Vantage(3개월 전망) 폴백
+  if (events.length === 0) {
     try {
       const av = await fetchAlphaVantageMonth(month);
       if (av.length > 0) {
@@ -285,12 +311,13 @@ export async function onRequestGet(context) {
     }
   }
 
-  if (events.length === 0 && failedDays.length === days.length) {
+  if (events.length === 0 && failedDays.length === days.length && (fallbackError || !source)) {
+    /** Nasdaq 도 막혔고 Alpha Vantage 폴백도 오류일 때만 실패로 응답 */
     return jsonResponse({
       ok: false,
       month,
       source: null,
-      error: `실적 캘린더를 불러오지 못했습니다. (Nasdaq ${failedDays.length}일 실패${fallbackError ? `, AlphaVantage: ${fallbackError}` : ''})`,
+      error: `실적 캘린더를 불러오지 못했습니다. (Nasdaq: ${nasdaqError || '응답 없음'}${fallbackError ? `, AlphaVantage: ${fallbackError}` : ''})`,
       events: [],
     }, 502, 0);
   }

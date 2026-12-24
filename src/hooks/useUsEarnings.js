@@ -9,6 +9,24 @@ import {
 const monthCache = new Map();
 const MONTH_CACHE_MS = 30 * 60 * 1000;
 
+/**
+ * 과거 월 아카이브(정적) — 공개 데이터원(Nasdaq)이 Cloudflare 에서 막혀 있거나
+ * Alpha Vantage(3개월 전망) 범위 밖인 지난 달 실적을 보충한다.
+ *   /data/us-earnings-archive.json → { months: ['2026-12'], events: [...] }
+ */
+let archivePromise = null;
+function loadArchive() {
+  if (!archivePromise) {
+    archivePromise = fetch('/data/us-earnings-archive.json', { method: 'GET' })
+      .then((r) => (r.ok ? r.json() : { events: [] }))
+      .then((j) => (Array.isArray(j.events) ? j.events : [])
+        .map(mapUsEarningsRowToCalendarEvent)
+        .filter(Boolean))
+      .catch(() => []);
+  }
+  return archivePromise;
+}
+
 async function fetchUsEarningsMonth(month) {
   const cached = monthCache.get(month);
   if (cached && Date.now() - cached.at < MONTH_CACHE_MS) return cached;
@@ -52,13 +70,20 @@ export function useUsEarnings(enabled, viewRange) {
     const monthList = monthsKey.split(',');
     setLoading(true);
     setFetchError(null);
-    const settled = await Promise.allSettled(monthList.map((m) => fetchUsEarningsMonth(m)));
+    const [settled, archive] = await Promise.all([
+      Promise.allSettled(monthList.map((m) => fetchUsEarningsMonth(m))),
+      loadArchive(),
+    ]);
     const merged = [];
     const errors = [];
     settled.forEach((r) => {
       if (r.status === 'fulfilled') merged.push(...r.value.events);
       else errors.push(r.reason?.message || String(r.reason));
     });
+    if (archive.length > 0) {
+      const wanted = new Set(monthList);
+      merged.push(...archive.filter((ev) => wanted.has(String(ev._earningsRow?.date || '').slice(0, 7))));
+    }
     const seen = new Set();
     const deduped = merged.filter((ev) => {
       if (seen.has(ev.id)) return false;
