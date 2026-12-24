@@ -93,7 +93,8 @@ function CalendarView({
     if (!isMobile || activeViewType !== 'dayGridMonth') return undefined;
 
     const api = calendarRef.current?.getApi?.();
-    const root = api?.getEl?.();
+    /** FullCalendar v6 은 Calendar.el, v5 는 getEl() — 둘 다 지원 */
+    const root = api?.el || api?.getEl?.() || null;
     if (!root) return undefined;
 
     let pStart = null;
@@ -143,7 +144,8 @@ function CalendarView({
     if (!monthWeekdaySwipeLayout) return undefined;
 
     const api = calendarRef.current?.getApi?.();
-    const root = api?.getEl?.();
+    /** FullCalendar v6 은 Calendar.el, v5 는 getEl() — 둘 다 지원 */
+    const root = api?.el || api?.getEl?.() || null;
     if (!root) return undefined;
 
     const harness = root.querySelector('.fc-view-harness');
@@ -364,12 +366,19 @@ function CalendarView({
     /** resetToWeekdays: 달 이동 직후 가운데(월~금)에서 시작 */
     const applyLayout = (resetToWeekdays) => {
       requestAnimationFrame(() => {
-        const refW = monthView.clientWidth || harness.clientWidth;
+        /** 기준 너비는 «보이는 뷰포트»(harness) — monthView.clientWidth 는 우리가 지정한 열 너비 합계로 변하므로 쓰지 않는다 */
+        const refW = harness.clientWidth || monthView.clientWidth;
         if (refW <= 0) return;
 
         const r = MONTH_WEEKEND_COL_WIDTH_RATIO;
 
-        if (isWeekExpanded) {
+        /**
+         * 데스크톱은 항상 7칸을 한 화면에: 토·일 주말 열을 좁게(≈6%), 월~금 평일 열을 넓게.
+         * 모바일은 5일(월~금) 스와이프 뷰 — 핀치로 7일 전체 뷰 전환.
+         */
+        const fitWholeWeek = !isMobile || isWeekExpanded;
+
+        if (fitWholeWeek) {
           /**
            * 7일 전체 뷰: 뷰포트 너비 refW 안에서 주말 열만 좁게(합계 = refW, 스크롤 없음)
            * 5*Wd + 2*We = refW, We = r*Wd
@@ -411,7 +420,7 @@ function CalendarView({
     const ro = new ResizeObserver(() => {
       applyLayout(false);
     });
-    ro.observe(monthView);
+    ro.observe(harness);
 
     return () => {
       ro.disconnect();
@@ -420,7 +429,7 @@ function CalendarView({
       clearCellMinWidths();
       if (scrollHost) scrollHost.scrollLeft = 0;
     };
-  }, [monthWeekdaySwipeLayout, monthSwipeKey, isWeekExpanded]);
+  }, [monthWeekdaySwipeLayout, monthSwipeKey, isWeekExpanded, isMobile]);
 
   /** 이벤트를 FullCalendar 포맷으로 변환 */
   const fcEvents = useCallback(() => {
@@ -577,7 +586,7 @@ function CalendarView({
             const compactTitleSx = compactCalendarTitle
               ? {
                 fontWeight: 700,
-                fontSize: (isMobile && isWeekExpanded) ? '0.60rem' : (isMobile ? '0.72rem' : '0.65rem'),
+                fontSize: (isMobile && isWeekExpanded) ? '0.60rem' : (isMobile ? '0.66rem' : '0.72rem'),
                 lineHeight: 1.3,
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
@@ -635,8 +644,9 @@ function CalendarView({
 
             /** 7일 확장 뷰에서는 닉네임 숨김 (칸이 좁아 공간 부족) */
             const showNickname = nickname && !isIpo && !isDartReport && !isSummary && !(isMobile && isWeekExpanded);
+            /** 데스크톱은 주말 열이 좁아진 만큼 평일 열이 넓어져 긴 제목도 잘리지 않게 더 보여 준다 */
             const titleText = compactCalendarTitle && !isMobile
-              ? truncateIpoCalendarTitle(displayTitle, lang === 'en' ? 16 : 8)
+              ? truncateIpoCalendarTitle(displayTitle, lang === 'en' ? 26 : 16)
               : displayTitle;
             const signalIndicatorLines = ex._external === 'signal'
               && Array.isArray(ex._signalIndicatorLabels)
