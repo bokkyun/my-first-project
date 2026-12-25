@@ -30,6 +30,19 @@ const LABELS_EN = {
   rm: 'Note',
 };
 
+const CORP_CLS_EN = {
+  Y: 'KOSPI',
+  K: 'KOSDAQ',
+  N: 'KONEX',
+  E: 'ETC',
+};
+
+const DART_RM_EN = {
+  정: 'Amended',
+  철: 'Withdrawn',
+  유: 'Kept',
+};
+
 /**
  * Open DART 공시 읽기 전용 상세 (공모주·사업/분기/잠정실적 등 list.json 동일 필드)
  */
@@ -50,6 +63,8 @@ function ExternalIpoEventDialog({ open, onClose, event }) {
         if (k === 'corp_name') value = localizeKrCompanyName(value, raw.stock_code, 'en');
         else if (k === 'report_nm') value = localizeDartReportName(value, 'en');
         else if (k === 'flr_nm') value = localizeKrCompanyName(value, '', 'en');
+        else if (k === 'corp_cls') value = CORP_CLS_EN[value] || value;
+        else if (k === 'rm') value = DART_RM_EN[value.trim()] || value;
       }
       return { k, label: labels[k], v: value };
     })
