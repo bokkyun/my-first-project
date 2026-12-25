@@ -56,6 +56,7 @@ import {
   fetchChartCandles,
   fetchLatestSignalStocks,
   getStockMeta,
+  searchKrByAdrTicker,
   searchKrStocks,
 } from '../utils/chartData';
 import {
@@ -520,7 +521,8 @@ function ChartToolPage() {
     () => (mode === 'crypto'
       ? searchCryptoMarkets(query, 10, cryptoMarkets)
       : mode === 'us'
-        ? searchUsStocks(query, 10)
+        // 미국 탭에서 SKHY 같은 한국 기업 ADR 티커를 치면 서울 종목도 함께 보여 준다
+        ? [...searchKrByAdrTicker(query), ...searchUsStocks(query, 10)].slice(0, 10)
         : searchKrStocks(query, 10)),
     [mode, query, cryptoMarkets],
   );
@@ -776,13 +778,13 @@ function ChartToolPage() {
                   ? t('검색 결과가 없습니다. 코인명이나 티커(예: 솔라나, SOL)를 입력해 보세요.', 'No results. Try a coin name or ticker (e.g. Solana, SOL).')
                   : mode === 'us'
                     ? t('검색 결과가 없습니다. 티커(예: AAPL)나 회사명(예: Apple, Eli Lilly)을 입력해 보세요.', 'No results. Try a ticker (e.g. AAPL) or company name (e.g. Apple, Eli Lilly).')
-                    : t('검색 결과가 없습니다. 종목명이나 6자리 종목코드를 입력해 보세요.', 'No results. Try a stock name or 6-digit code.')}
+                    : t('검색 결과가 없습니다. 종목명, 6자리 종목코드, 미국 ADR 티커(예: SKHY)를 입력해 보세요.', 'No results. Try a company name, a 6-digit code, or a US ADR ticker (e.g. SKHY).')}
                 renderOption={(props, option) => {
                   const { key, ...rest } = props;
                   return (
                     <Box component="li" key={`${option.code}-${key}`} {...rest} sx={{ display: 'flex', justifyContent: 'space-between', gap: 1 }}>
                       <Typography variant="body2" fontWeight={700}>{stockLabel(option)}</Typography>
-                      <Typography variant="caption" color="text.secondary">{option.code} · {marketLabel(option.market)}</Typography>
+                      <Typography variant="caption" color="text.secondary">{option.code} · {marketLabel(option.market)}{option.adr ? ` · ${t('미국 ADR', 'US ADR')} ${option.adr}` : ''}</Typography>
                     </Box>
                   );
                 }}
@@ -793,7 +795,7 @@ function ChartToolPage() {
                       ? t('코인명·티커 검색 (예: 솔라나, SOL, KRW-SOL)', 'Search coin or ticker (e.g. Solana, SOL, KRW-SOL)')
                       : mode === 'us'
                         ? t('미국 티커·회사명 검색 (예: AAPL, Apple, Eli Lilly)', 'Search US ticker or company (e.g. AAPL, Apple, Eli Lilly)')
-                        : t('종목명·종목코드 검색 (예: 삼성전자, 005930)', 'Search stock name or code (e.g. Samsung, 005930)')}
+                        : t('종목명·종목코드·티커 검색 (예: 삼성전자, 005930, SKHY)', 'Search name, code, or ticker (e.g. Samsung, 005930, SKHY)')}
                     size="small"
                     InputProps={{
                       ...params.InputProps,

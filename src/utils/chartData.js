@@ -32,10 +32,44 @@ export function getStockMeta(code) {
 
 const EN_RANK = new Map(KR_STOCK_ENGLISH_LIST.map(([code], i) => [code, i]));
 
+/**
+ * 미국에 상장된 한국 기업 ADR 티커 → 서울(KRX) 종목코드.
+ * 미국 거래소 상장 한국 ADR 목록(2026-12-23 기준) 확인. SK하이닉스 ADR(SKHY)은 2026-07-10 나스닥 상장.
+ */
+export const KR_ADR_TICKERS = {
+  SKHY: '000660',
+  KB: '105560',
+  SHG: '055550',
+  WF: '316140',
+  PKX: '005490',
+  KEP: '015760',
+  KT: '030200',
+  SKM: '017670',
+  LPL: '034220',
+};
+const ADR_BY_CODE = new Map(Object.entries(KR_ADR_TICKERS).map(([ticker, code]) => [code, ticker]));
+
+/** '005930.KS' · '005930.KQ' · 'KRX:005930' · 'A005930' → '005930' (형식이 아니면 '') */
+export function normalizeKrCodeQuery(query) {
+  const m = String(query || '').trim().match(/^(?:KRX:|KS:|KQ:|KOSPI:|KOSDAQ:|A)?(\d{6})(?:\.(?:KS|KQ))?$/i);
+  return m ? m[1] : '';
+}
+
+/** 미국 ADR 티커(예: SKHY)로 서울 종목 찾기. 맞는 티커가 없으면 빈 배열 */
+export function searchKrByAdrTicker(query) {
+  const code = KR_ADR_TICKERS[String(query || '').trim().toUpperCase().replace(/^US:/, '')];
+  if (!code) return [];
+  const meta = getStockMeta(code);
+  return meta.code ? [{ ...meta, adr: ADR_BY_CODE.get(code) }] : [];
+}
+
 /** 종목명·종목코드 검색 (결과 최대 limit개) */
 export function searchKrStocks(query, limit = 10) {
-  const q = String(query || '').trim();
-  if (!q) return [];
+  const raw = String(query || '').trim();
+  if (!raw) return [];
+  // 005930.KS · KRX:005930 같은 형식은 6자리 코드로, SKHY 같은 미국 ADR 티커는 서울 종목으로 연결
+  const q = normalizeKrCodeQuery(raw) || raw;
+  const adrCode = KR_ADR_TICKERS[raw.toUpperCase().replace(/^US:/, '')] || '';
   const lower = q.toLowerCase();
   const isDigits = /^\d+$/.test(q);
   const scored = [];
@@ -53,13 +87,14 @@ export function searchKrStocks(query, limit = 10) {
       else if (name.toLowerCase().includes(lower)) score = 55;
       else if (en && en.includes(lower)) score = 50;
     }
+    if (adrCode && code === adrCode) score = Math.max(score, 98);
     if (score >= 0) scored.push({ code, name, market, score });
   }
   // 점수가 같으면 영문 이름 목록 순서(대형주 먼저)를 따른다. 예: samsung → 삼성전자가 맨 위
   const rank = (code) => (EN_RANK.has(code) ? EN_RANK.get(code) : Infinity);
   scored.sort((a, b) => (b.score - a.score) || (rank(a.code) - rank(b.code)) || a.name.localeCompare(b.name, 'ko'));
   return scored.slice(0, limit).map(({ code, name, market }) => ({
-    code, name, market, englishName: KR_STOCK_ENGLISH_NAMES[code] || undefined,
+    code, name, market, englishName: KR_STOCK_ENGLISH_NAMES[code] || undefined, adr: ADR_BY_CODE.get(code),
   }));
 }
 
