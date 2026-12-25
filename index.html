@@ -64,8 +64,8 @@
     >
       <img src="/icon-192.png" width="36" height="36" alt="" style="border-radius: 8px; flex-shrink: 0" />
       <div style="flex: 1; min-width: 0">
-        <div style="font-weight: bold">MoneyCal 설치하기</div>
-        <div style="font-size: 12px; opacity: 0.85">홈 화면에 추가해서 빠르게 접속하세요</div>
+        <div id="install-title" style="font-weight: bold">MoneyCal 설치하기</div>
+        <div id="install-desc" style="font-size: 12px; opacity: 0.85">홈 화면에 추가해서 빠르게 접속하세요</div>
       </div>
       <button
         type="button"
@@ -140,7 +140,7 @@
           stroke-linejoin="round"
         />
       </svg>
-      <div style="flex: 1; min-width: 0; font-size: 14px; line-height: 1.4">
+      <div id="ios-banner-text" style="flex: 1; min-width: 0; font-size: 14px; line-height: 1.4">
         홈 화면에 추가를 눌러 앱처럼 사용하세요
       </div>
       <button
@@ -161,6 +161,25 @@
         ✕
       </button>
     </div>
+    <script>
+      (function () {
+        var params = new URLSearchParams(window.location.search);
+        var lang = params.get('lang') || window.localStorage.getItem('moneycal_lang') || 'ko';
+        if (lang !== 'en') return;
+        var title = document.getElementById('install-title');
+        var desc = document.getElementById('install-desc');
+        var btn = document.getElementById('install-btn');
+        var close = document.getElementById('install-close');
+        var iosText = document.getElementById('ios-banner-text');
+        var iosClose = document.getElementById('ios-banner-close');
+        if (title) title.textContent = 'Install MoneyCal';
+        if (desc) desc.textContent = 'Add it to your home screen for quick access';
+        if (btn) btn.textContent = 'Install';
+        if (close) close.setAttribute('aria-label', 'Close');
+        if (iosText) iosText.textContent = 'Tap Share, then Add to Home Screen to use it like an app';
+        if (iosClose) iosClose.setAttribute('aria-label', 'Close');
+      })();
+    </script>
     <script type="module" src="/src/main.jsx"></script>
     <script>
       (function () {
