@@ -6,6 +6,8 @@
  * 매핑이 없는 값은 원문을 그대로 반환한다.
  */
 
+import { localizeKrCompanyName } from './krCompanies';
+
 export const SIGNAL_TYPE_EN = {
   PRICE_ACTION_ENTRY_LONG: '🎯 Breakout Pullback (Entry Long)',
   MACD_GOLDEN_CROSS: 'MACD Golden Cross',
@@ -105,6 +107,7 @@ const US_INDEX_NAME_EN = {
  * - 이미 영문이면 그대로
  * - 코인(CRYPTO_*)은 마켓 코드에서 티커 추출(KRW-ETH → ETH)
  * - US 지수 ETF(SPY/QQQ)는 지수 영문명
+ * - 국내 종목: 영문명 매핑이 있으면 `English Name (code)`, 없으면 종목코드
  * - 그 밖에 한글 종목명(QQQ '나스닥100' 등)은 종목 코드로 대체
  */
 export function localizeSignalStockName(row, lang = 'ko') {
@@ -120,6 +123,9 @@ export function localizeSignalStockName(row, lang = 'ko') {
   const codeUpper = code.toUpperCase();
   if (US_INDEX_NAME_EN[codeUpper] && (market === 'SP500' || market === 'NASDAQ')) {
     return US_INDEX_NAME_EN[codeUpper];
+  }
+  if (market === 'KOSPI' || market === 'KOSDAQ' || /^\d{6}$/.test(code)) {
+    return localizeKrCompanyName(name, code, 'en');
   }
   if (code) return code;
   return name && !KR_RE.test(name) ? name : '';

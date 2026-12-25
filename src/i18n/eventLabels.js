@@ -218,3 +218,55 @@ export function localizeEcosItemHint(hint, lang = 'ko') {
   if (hasKorean(raw)) return '';
   return raw;
 }
+
+/* ── DART 공시(국내 실적·공모) ───────────────────────────────── */
+
+export const DART_KIND_EN = {
+  '실적발표': 'Earnings release',
+  '실적': 'Earnings',
+};
+
+/** DART 보고서명에서 자주 쓰는 유형 → 영문 */
+const DART_REPORT_PATTERNS = [
+  [/증권신고서.*지분증권/, 'Securities Registration Statement (Equity)'],
+  [/소액공모/, 'Small Public Offering Filing (Equity)'],
+  [/연결재무제표기준.*영업.*잠정.*실적/, 'Consolidated Operating (Provisional) Earnings (Fair Disclosure)'],
+  [/영업.*잠정.*실적/, 'Operating (Provisional) Earnings (Fair Disclosure)'],
+  [/영업실적등에대한전망/, 'Operating Earnings Outlook (Fair Disclosure)'],
+  [/장래사업.*경영계획/, 'Future Business & Management Plan (Fair Disclosure)'],
+  [/수시공시의무관련사항/, 'Ad-hoc Disclosure (Fair Disclosure)'],
+];
+
+/**
+ * DART 보고서명(report_nm)을 영어 화면용으로 바꾼다.
+ * 예) '[첨부정정]연결재무제표기준영업(잠정)실적(공정공시)'
+ *     → '[Amended] Consolidated Operating (Provisional) Earnings (Fair Disclosure)'
+ */
+export function localizeDartReportName(reportNm, lang = 'ko') {
+  const raw = String(reportNm ?? '').trim();
+  if (lang !== 'en' || !raw || !hasKorean(raw)) return raw;
+  let prefix = '';
+  let body = raw;
+  const amend = raw.match(/^\s*\[([^\]]+)\]\s*(.*)$/u);
+  if (amend) {
+    const tag = amend[1];
+    body = amend[2];
+    if (tag.includes('정정')) prefix = '[Amended] ';
+    else if (tag.includes('첨부')) prefix = '[Attachment amended] ';
+  }
+  const compact = body.replace(/\s+/g, '');
+  for (const [re, en] of DART_REPORT_PATTERNS) {
+    if (re.test(compact)) return `${prefix}${en}`;
+  }
+  if (compact.includes('잠정') && compact.includes('실적')) {
+    return `${prefix}Provisional Earnings (Fair Disclosure)`;
+  }
+  return hasKorean(raw) ? `${prefix}Regulatory Filing` : raw;
+}
+
+/** DART 실적발표 구분 라벨('실적발표' 등) → 영문 */
+export function localizeDartKind(kindLabel, lang = 'ko') {
+  const raw = String(kindLabel ?? '').trim();
+  if (lang !== 'en' || !raw) return raw;
+  return DART_KIND_EN[raw] || (hasKorean(raw) ? 'Earnings' : raw);
+}

@@ -3,6 +3,8 @@ import {
 } from '@mui/material';
 import { Close, OpenInNew } from '@mui/icons-material';
 import { useLang } from '../../i18n/langContext';
+import { localizeDartKind, localizeDartReportName } from '../../i18n/eventLabels';
+import { localizeKrCompanyName } from '../../i18n/krCompanies';
 
 const LABELS = {
   corp_name: '기업명',
@@ -36,13 +38,20 @@ function ExternalIpoEventDialog({ open, onClose, event }) {
   if (!event || !event._dartRaw) return null;
   const raw = event._dartRaw;
   const reportKind = event._dartReportKind;
+  const reportKindLabel = lang === 'en' ? localizeDartKind(reportKind, 'en') : reportKind;
   const labels = lang === 'en' ? LABELS_EN : LABELS;
 
   const rows = Object.entries(LABELS)
     .map(([k]) => {
       const v = raw[k];
       if (v == null || String(v).trim() === '') return null;
-      return { k, label: labels[k], v: String(v) };
+      let value = String(v);
+      if (lang === 'en') {
+        if (k === 'corp_name') value = localizeKrCompanyName(value, raw.stock_code, 'en');
+        else if (k === 'report_nm') value = localizeDartReportName(value, 'en');
+        else if (k === 'flr_nm') value = localizeKrCompanyName(value, '', 'en');
+      }
+      return { k, label: labels[k], v: value };
     })
     .filter(Boolean);
 
@@ -70,11 +79,13 @@ function ExternalIpoEventDialog({ open, onClose, event }) {
       <DialogTitle sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, pb: 1 }}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Typography fontWeight={700} sx={{ pr: 1 }}>
-            {event.title || raw.corp_name || t('공시', 'Filing')}
+            {lang === 'en'
+              ? localizeKrCompanyName(event.title || raw.corp_name, raw.stock_code, 'en') || t('Filing', 'Filing')
+              : (event.title || raw.corp_name || t('공시', 'Filing'))}
           </Typography>
           {reportKind && (
             <Typography variant="caption" color="primary" fontWeight={700} display="block" sx={{ mt: 0.25 }}>
-              {reportKind}
+              {reportKindLabel}
             </Typography>
           )}
         </Box>

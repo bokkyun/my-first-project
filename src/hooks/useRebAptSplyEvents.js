@@ -15,7 +15,8 @@ import {
  * @param {boolean} enabled
  * @param {{ start: Date, end: Date }|null} viewRange
  */
-export function useRebAptSplyEvents(enabled, viewRange) {
+export function useRebAptSplyEvents(enabled, viewRange, lang = 'ko') {
+  const isEn = lang === 'en';
   const [rawEvents, setRawEvents] = useState([]);
   const [loading, setLoading] = useState(false);
   const [fetchError, setFetchError] = useState(null);
@@ -24,16 +25,18 @@ export function useRebAptSplyEvents(enabled, viewRange) {
     const { path, query, keyPresent, mode } = buildRebAptSplyListUrl();
     if (!keyPresent) {
       setRawEvents([]);
-      setFetchError('인증키가 없습니다. 공공데이터포털에서 발급한 키를 .env 의 VITE_DATA_GO_KR_SERVICE_KEY 에 넣어 주세요.');
+      setFetchError(isEn
+        ? 'Service key is missing. Set VITE_DATA_GO_KR_SERVICE_KEY from data.go.kr in the build environment.'
+        : '인증키가 없습니다. 공공데이터포털에서 발급한 키를 .env 의 VITE_DATA_GO_KR_SERVICE_KEY 에 넣어 주세요.');
       return;
     }
     if (mode === 'odcloud') {
       if (!getRebAptOdcloudFetchPaths().length) {
-        setFetchError('API 경로가 없습니다. VITE_REB_APT_ODCLOUD_PATH 를 확인하세요.');
+        setFetchError(isEn ? 'API path is missing. Check VITE_REB_APT_ODCLOUD_PATH.' : 'API 경로가 없습니다. VITE_REB_APT_ODCLOUD_PATH 를 확인하세요.');
         return;
       }
     } else if (!path) {
-      setFetchError('API 경로가 없습니다. VITE_REB_APT_SPLY_PATH 를 확인하세요.');
+      setFetchError(isEn ? 'API path is missing. Check VITE_REB_APT_SPLY_PATH.' : 'API 경로가 없습니다. VITE_REB_APT_SPLY_PATH 를 확인하세요.');
       return;
     }
     setLoading(true);
@@ -119,7 +122,9 @@ export function useRebAptSplyEvents(enabled, viewRange) {
     } catch (e) {
       const msg = e?.message || String(e);
       if (msg.toLowerCase().includes('network') || msg.toLowerCase().includes('load failed') || msg.toLowerCase().includes('cors')) {
-        setFetchError('네트워크/CORS: 개발(npm run dev)에서는 Vite 프록시(__odcloud_proxy / __public_data_go_proxy)를 쓰고, 배포 시에는 CORS·프록시 또는 origin 환경 변수를 맞춰 주세요.');
+        setFetchError(isEn
+          ? 'Network/CORS: in development (npm run dev) use the Vite proxies (__odcloud_proxy / __public_data_go_proxy); in deployment, match the CORS, proxy, or origin environment variables.'
+          : '네트워크/CORS: 개발(npm run dev)에서는 Vite 프록시(__odcloud_proxy / __public_data_go_proxy)를 쓰고, 배포 시에는 CORS·프록시 또는 origin 환경 변수를 맞춰 주세요.');
       } else {
         setFetchError(msg);
       }
@@ -127,7 +132,7 @@ export function useRebAptSplyEvents(enabled, viewRange) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isEn]);
 
   useEffect(() => {
     if (!enabled) {

@@ -80,12 +80,77 @@ const SUMMARY_CANDIDATES = [
   ['홈페이지', ['HMPG_ADRES', 'PBLANC_URL']],
 ];
 
+const REB_ODCLOUD_FIELD_LABELS_EN = {
+  HOUSE_NM: 'Housing name',
+  HSMP_NM: 'Complex name',
+  PBLANC_NM: 'Notice name',
+  SPLY_HSMP_NM: 'Supply complex',
+  HSSPLY_HSMP_NM: 'Supply housing',
+  BIZ_NM: 'Project',
+  SPLY_BIZ_NM: 'Supply project',
+  BLDG_NM: 'Building',
+  주택명: 'Housing name',
+  아파트명: 'Apartment',
+  사업명: 'Project',
+  HSSPLY_ADRES: 'Supply address',
+  주소: 'Address',
+  CTPRVN_NM: 'Province',
+  SIGNGU_NM: 'District',
+  TELNO: 'Phone',
+  FAX: 'Fax',
+  HMPG_ADRES: 'Website',
+  PBLANC_URL: 'Notice URL',
+  PBLANC_NO: 'Notice No.',
+  HOUSE_MGMT_NO: 'Housing Mgmt No.',
+  HSMP_MGMT_NO: 'Complex Mgmt No.',
+  공고번호: 'Notice No.',
+  주택관리번호: 'Housing Mgmt No.',
+  BSNS_MBY_NM: 'Developer',
+  CNSTRCT_ENTRPS_NM: 'Contractor',
+  MDAT_TELNO: 'Project phone',
+  CSTRN_WRKNDE: 'Construction start',
+  CSTRN_COMPLNDE: 'Completion (expected)',
+  RCEPT_BGNDE: 'Application start',
+  RCEPT_ENDDE: 'Application end',
+  SPLY_RCEPT_BGNDE: 'Supply application start',
+  SPLY_RCEPT_ENDDE: 'Supply application end',
+  SPLY_RCEPT_STTDE: 'Supply application start',
+  SPLY_RCEPT_CLSDE: 'Supply application end',
+  SUBSCR_LMT: 'Subscription limit',
+  MNVL: 'Min age',
+  MNVL2: 'Max age',
+  GNRL_RNK1_CRSPAREA_RCPTDE: '1st priority (local) start',
+  GNRL_RNK1_CRSPAREA_ENDDE: '1st priority (local) end',
+  GNRL_RNK1_ETC_AREA_ENDDE: '1st priority (other) end',
+  PRTTN_RCEPT_BGNDE: 'Special supply start',
+  PRTTN_RCEPT_ENDDE: 'Special supply end',
+  CNTRCT_CNCLS_BGNDE: 'Contract start',
+  CNTRCT_CNCLS_ENDDE: 'Contract end',
+  SPLY_HSHLDCO: 'Supply households',
+  TOTAR: 'Area (㎡)',
+  RCPT_MTHD: 'Application method',
+  INTRC_DEAL_TELNO: 'Sales inquiry',
+};
+
+const SUMMARY_CANDIDATES_EN = {
+  '명칭': 'Name',
+  '위치/주소': 'Location / Address',
+  '접수기간(시작)': 'Application start',
+  '접수기간(마감)': 'Application end',
+  '공고/관리번호': 'Notice / Mgmt No.',
+  '사업주체': 'Developer',
+  '시공사': 'Contractor',
+  '문의': 'Contact',
+  '홈페이지': 'Website',
+};
+
 /**
  * @param {string} key
  * @returns {string}
  */
-export function rebAptFieldLabel(key) {
+export function rebAptFieldLabel(key, lang = 'ko') {
   if (key == null || key === '') return '';
+  if (lang === 'en') return REB_ODCLOUD_FIELD_LABELS_EN[key] || String(key);
   if (REB_ODCLOUD_FIELD_LABELS[key]) return REB_ODCLOUD_FIELD_LABELS[key];
   return String(key);
 }
@@ -94,18 +159,18 @@ export function rebAptFieldLabel(key) {
  * @param {Record<string, unknown>} raw
  * @returns {{ label: string, value: string, key: string }[]}
  */
-export function getRebAptSummaryRows(raw) {
+export function getRebAptSummaryRows(raw, lang = 'ko') {
   if (!raw || typeof raw !== 'object') return [];
   const t = (k) => (raw[k] != null && String(raw[k]).trim() !== '' ? String(raw[k]).trim() : '');
 
   const out = [];
-  for (const [, keys] of SUMMARY_CANDIDATES) {
+  for (const [slot, keys] of SUMMARY_CANDIDATES) {
     for (const k of keys) {
       const v = t(k);
       if (v) {
         out.push({
           key: k,
-          label: rebAptFieldLabel(k),
+          label: lang === 'en' ? (SUMMARY_CANDIDATES_EN[slot] || slot) : rebAptFieldLabel(k),
           value: v,
         });
         break;
@@ -152,11 +217,11 @@ export function getRebAptLabeledRows(raw) {
  * @param {Record<string, unknown>} raw
  * @returns {{ summary: { k: string, label: string, v: string }[], rest: { k: string, label: string, v: string }[]}}
  */
-export function getRebAptDialogSections(raw) {
+export function getRebAptDialogSections(raw, lang = 'ko') {
   if (!raw || typeof raw !== 'object') {
     return { summary: [], rest: [] };
   }
-  const summary = getRebAptSummaryRows(raw).map((r) => ({
+  const summary = getRebAptSummaryRows(raw, lang).map((r) => ({
     k: r.key,
     label: r.label,
     v: r.value,
@@ -166,7 +231,7 @@ export function getRebAptDialogSections(raw) {
     .filter(([, v]) => v != null && String(v).trim() !== '')
     .map(([k, v]) => ({ k, v: String(v) }))
     .filter(({ k }) => !used.has(k))
-    .sort((a, b) => rebAptFieldLabel(a.k).localeCompare(rebAptFieldLabel(b.k), 'ko'))
-    .map(({ k, v }) => ({ k, label: rebAptFieldLabel(k), v }));
+    .sort((a, b) => rebAptFieldLabel(a.k, lang).localeCompare(rebAptFieldLabel(b.k, lang), lang === 'en' ? 'en' : 'ko'))
+    .map(({ k, v }) => ({ k, label: rebAptFieldLabel(k, lang), v }));
   return { summary, rest };
 }

@@ -212,20 +212,20 @@ function CalendarPage() {
   const [snack, setSnack] = useState({ open: false, msg: '', severity: 'success' });
 
   const { events, createEvent, updateEvent, deleteEvent } = useEvents(user?.id, visibleGroupIds);
-  /** 한국 전용 데이터(청약·공모·국내 실적·국내 매수시그널)는 한국어 모드에서만 표시 — 영어 모드는 미국·코인 위주 */
-  const isKoMode = lang !== 'en';
+  /** 표시 범위(FullCalendar datesSet)가 정해진 뒤에만 외부 데이터를 조회한다 — KO·EN 공통 동일 범위
+   *  (한국 전용 데이터(청약·공모·국내 실적·국내 매수시그널)도 영어 모드에서 그대로 표시) */
   /** FullCalendar datesSet 이 실제 표시 범위를 알려주기 전에는 외부 데이터를 조회하지 않는다
    *  (초기 기본값(이번 달 1일~말일)과 실제 그리드 범위가 달라 같은 달을 두 번 부르던 중복 호출 방지) */
-  const showAptSplyActive = showAptSply && isKoMode && calendarRangeReady;
-  const showIpoActive = showIpo && isKoMode && calendarRangeReady;
-  const showKrEarnings = showDartPeriodic && isKoMode && calendarRangeReady;
-  const showKrBuySignalsActive = showBuySignals && isKoMode && calendarRangeReady;
+  const showAptSplyActive = showAptSply && calendarRangeReady;
+  const showIpoActive = showIpo && calendarRangeReady;
+  const showKrEarnings = showDartPeriodic && calendarRangeReady;
+  const showKrBuySignalsActive = showBuySignals && calendarRangeReady;
   const showUsEarningsActive = showUsEarnings && calendarRangeReady;
   const showFredActive = showFred && calendarRangeReady;
   const showBokActive = showBok && calendarRangeReady;
-  const { events: aptSplyList, error: aptSplyError } = useRebAptSplyEvents(showAptSplyActive, viewRange);
-  const { events: ipoList, error: ipoError } = useDartIpoEvents(showIpoActive, viewRange);
-  const { events: dartPeriodicList, error: dartPeriodicError } = useDartPeriodicReports(showKrEarnings, viewRange);
+  const { events: aptSplyList, error: aptSplyError } = useRebAptSplyEvents(showAptSplyActive, viewRange, lang);
+  const { events: ipoList, error: ipoError } = useDartIpoEvents(showIpoActive, viewRange, lang);
+  const { events: dartPeriodicList, error: dartPeriodicError } = useDartPeriodicReports(showKrEarnings, viewRange, lang);
   const { events: usEarningsList, error: usEarningsError } = useUsEarnings(showUsEarningsActive, viewRange);
   const {
     events: fredCalendarEvents,
@@ -341,7 +341,7 @@ function CalendarPage() {
     const LABEL_MAP = lang === 'en'
       ? {
         ipo: 'IPO', dart: 'KR earnings', usEarnings: 'US earnings', apt: 'Subscriptions',
-        signal: 'Buy signals', us: '🇺🇸 Signals', crypto: 'Crypto', expense: 'Expenses',
+        signal: 'KR signals', us: '🇺🇸 Signals', crypto: 'Crypto', expense: 'Expenses',
         'stock-trade': 'Trades',
       }
       : {

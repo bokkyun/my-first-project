@@ -16,7 +16,8 @@ const DART_LIST_CACHE_MS = 10 * 60 * 1000;
  * @param {boolean} enabled
  * @param {{ start: Date, end: Date }|null} viewRange
  */
-export function useDartIpoEvents(enabled, viewRange) {
+export function useDartIpoEvents(enabled, viewRange, lang = 'ko') {
+  const isEn = lang === 'en';
   const [rawEvents, setRawEvents] = useState([]);
   const [loading, setLoading] = useState(false);
   const [fetchError, setFetchError] = useState(null);
@@ -28,7 +29,9 @@ export function useDartIpoEvents(enabled, viewRange) {
     );
     if (!keyPresent) {
       setRawEvents([]);
-      setFetchError('DART API 인증키가 없습니다. VITE_DART_CRTFC_KEY 를 .env 에 넣어 주세요.');
+      setFetchError(isEn
+        ? 'DART API key is missing. Set VITE_DART_CRTFC_KEY in the build environment.'
+        : 'DART API 인증키가 없습니다. VITE_DART_CRTFC_KEY 를 .env 에 넣어 주세요.');
       return;
     }
     if (!viewRange?.start || !viewRange?.end) {
@@ -68,7 +71,9 @@ export function useDartIpoEvents(enabled, viewRange) {
     } catch (e) {
       const msg = e?.message || String(e);
       if (msg.toLowerCase().includes('network') || msg.toLowerCase().includes('failed') || msg.toLowerCase().includes('cors')) {
-        setFetchError('CORS(배포): opendart 직접 호출이 막혔을 수 있습니다. workers/opendart-proxy 를 Cloudflare에 올리고, 빌드 시 VITE_DART_OPENDART_ORIGIN=Worker URL(끝/ 없이) + VITE_DART_CRTFC_KEY 를 넣은 뒤 다시 배포하세요. 로컬은 npm run dev.');
+        setFetchError(isEn
+          ? 'CORS (deploy): direct Open DART calls may be blocked. Deploy workers/opendart-proxy to Cloudflare and build with VITE_DART_OPENDART_ORIGIN (Worker URL, no trailing slash) + VITE_DART_CRTFC_KEY, then redeploy.'
+          : 'CORS(배포): opendart 직접 호출이 막혔을 수 있습니다. workers/opendart-proxy 를 Cloudflare에 올리고, 빌드 시 VITE_DART_OPENDART_ORIGIN=Worker URL(끝/ 없이) + VITE_DART_CRTFC_KEY 를 넣은 뒤 다시 배포하세요. 로컬은 npm run dev.');
       } else {
         setFetchError(msg);
       }
@@ -76,7 +81,7 @@ export function useDartIpoEvents(enabled, viewRange) {
     } finally {
       setLoading(false);
     }
-  }, [viewRange]);
+  }, [viewRange, isEn]);
 
   useEffect(() => {
     if (!enabled) {

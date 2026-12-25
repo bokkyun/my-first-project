@@ -22,7 +22,9 @@ import {
   isUsBuySignalMarket,
 } from '../../constants/buySignalMarkets';
 import { useLang } from '../../i18n/langContext';
-import { localizeSignalName, localizeSignalStockName } from '../../i18n/signalLabels';
+import { localizeSignalCategory, localizeSignalName, localizeSignalStockName } from '../../i18n/signalLabels';
+import { localizeDartReportName } from '../../i18n/eventLabels';
+import { localizeKrCompanyName } from '../../i18n/krCompanies';
 
 const SUMMARY_TYPES = {
   ipo:    { label: '공모주', labelEn: 'IPO', color: '#1b5e20', match: (ev) => ev._external === 'ipo' },
@@ -31,7 +33,7 @@ const SUMMARY_TYPES = {
   usEarnings: { label: '미국 실적발표', labelEn: 'US earnings', color: '#0277bd', match: (ev) => ev._external === 'us-earnings' },
   signal: {
     label: '매수신호',
-    labelEn: 'Buy signals',
+    labelEn: 'KR signals',
     color: '#e65100',
     match: (ev) => ev._external === 'signal' && isKrBuySignalMarket(ev._signalRow?.market),
   },
@@ -185,8 +187,19 @@ function DayAgendaDialog({
     signalByCategory[cat].push(ev);
   }
 
-  // 선택된 카테고리 정보
-  const activeCatInfo = SIGNAL_CATEGORIES.find((c) => c.key === signalCategory);
+  // 선택된 카테고리 정보 — 목록에 없는 카테고리(기타 등)도 누락되지 않게 함께 만든다
+  const allCategoryDefs = [
+    ...SIGNAL_CATEGORIES,
+    ...Object.keys(signalByCategory)
+      .filter((k) => !SIGNAL_CATEGORIES.some((c) => c.key === k))
+      .map((k) => ({
+        key: k,
+        label: k,
+        labelEn: localizeSignalCategory(k, 'en') || 'Other',
+        color: '#455a64',
+      })),
+  ];
+  const activeCatInfo = allCategoryDefs.find((c) => c.key === signalCategory);
   const categoryEvents = signalCategory ? (signalByCategory[signalCategory] || []) : [];
   const catLabel = (c) => (lang === 'en' ? (c.labelEn || c.label) : c.label);
   const countLabel = (n) => (lang === 'en' ? `${n} item${n === 1 ? '' : 's'}` : `${n}건`);
@@ -263,7 +276,7 @@ function DayAgendaDialog({
           {subType === 'signal' || subType === 'us' || subType === 'crypto' ? (
             /* 매수신호·미국·코인: 카테고리별 요약 */
             <List disablePadding>
-              {SIGNAL_CATEGORIES.filter((c) => signalByCategory[c.key]?.length > 0).map((c) => (
+              {allCategoryDefs.filter((c) => signalByCategory[c.key]?.length > 0).map((c) => (
                 <SummaryListItem
                   key={c.key}
                   color={c.color}
@@ -357,7 +370,12 @@ function DayAgendaDialog({
             <List disablePadding>
               {subEvents.map((ev) => {
                 const raw = ev._dartRaw || {};
-                const reportNm = String(raw.report_nm || '').trim();
+                const reportNm = lang === 'en'
+                  ? localizeDartReportName(raw.report_nm, 'en')
+                  : String(raw.report_nm || '').trim();
+                const primary = lang === 'en'
+                  ? localizeKrCompanyName(ev.title, raw.stock_code, 'en')
+                  : displayTitle(ev);
                 return (
                   <ListItemButton
                     key={ev.id}
@@ -367,8 +385,8 @@ function DayAgendaDialog({
                   >
                     <Box sx={{ width: 3, alignSelf: 'stretch', minHeight: 36, borderRadius: 2, bgcolor: subInfo?.color || '#1565c0', mr: 1.5, flexShrink: 0 }} />
                     <ListItemText
-                      primary={displayTitle(ev)}
-                      secondary={[raw.stock_code, reportNm].filter(Boolean).join(' · ')}
+                      primary={primary}
+                      secondary={[lang === 'en' ? null : raw.stock_code, reportNm].filter(Boolean).join(' · ')}
                       primaryTypographyProps={{ fontWeight: 600, fontSize: '0.9rem' }}
                       secondaryTypographyProps={{ fontSize: '0.78rem', color: 'text.secondary' }}
                     />
@@ -389,7 +407,9 @@ function DayAgendaDialog({
                 >
                   <Box sx={{ width: 3, alignSelf: 'stretch', minHeight: 36, borderRadius: 2, bgcolor: subInfo?.color || '#1976d2', mr: 1.5, flexShrink: 0 }} />
                   <ListItemText
-                    primary={displayTitle(ev)}
+                    primary={lang === 'en' && ev._external === 'ipo'
+                      ? localizeKrCompanyName(ev.title, ev._dartRaw?.stock_code, 'en')
+                      : displayTitle(ev)}
                     secondary={formatEventSubtitle(ev, lang)}
                     primaryTypographyProps={{ fontWeight: 600, fontSize: '0.9rem' }}
                     secondaryTypographyProps={{ fontSize: '0.78rem', color: 'text.secondary' }}

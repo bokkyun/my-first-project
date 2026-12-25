@@ -17,6 +17,8 @@ import SearchIcon from '@mui/icons-material/Search';
 import { eventPassesSidebarCalendarFilters } from '../../utils/calendarEventFilters';
 import { useLang } from '../../i18n/langContext';
 import { localizeSignalCategory, localizeSignalItemName, localizeSignalStockName } from '../../i18n/signalLabels';
+import { localizeKrCompanyName } from '../../i18n/krCompanies';
+import { localizeDartReportName } from '../../i18n/eventLabels';
 
 function formatEventDateLine(ev, lang = 'ko') {
   if (!ev?.starts_at) return '';
@@ -39,6 +41,14 @@ function displayEventTitle(ev, lang = 'ko') {
     const multi = Array.isArray(ev._signalMergedRows) && ev._signalMergedRows.length > 1;
     const signalName = multi ? '' : ` ${localizeSignalItemName(row.signal_type, row.signal_name, 'en')}`;
     return `${prefix}[${category}] ${stock}${signalName}`;
+  }
+  if (lang === 'en' && (ev?._external === 'dart-report' || ev?._external === 'ipo')) {
+    const raw = ev._dartRaw || {};
+    const name = localizeKrCompanyName(ev.title, raw.stock_code, 'en');
+    if (ev._external === 'dart-report' && raw.report_nm) {
+      return `${name} — ${localizeDartReportName(raw.report_nm, 'en')}`;
+    }
+    return name || ev.title || '';
   }
   return ev.title || (lang === 'en' ? '(Untitled)' : '(제목 없음)');
 }

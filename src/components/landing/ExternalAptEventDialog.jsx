@@ -62,7 +62,7 @@ function ExternalAptEventDialog({ open, onClose, event }) {
   const { lang, t } = useLang();
   if (!event || !event._rebRaw) return null;
   const raw = event._rebRaw;
-  const { summary } = getRebAptDialogSections(raw);
+  const { summary } = getRebAptDialogSections(raw, lang);
   const dateText = formatKoDateRange(event.starts_at, event.ends_at, event.is_all_day, lang);
 
   const urlKeys = ['PBLANC_URL', 'HMPG_ADRES'];

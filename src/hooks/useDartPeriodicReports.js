@@ -50,7 +50,8 @@ function periodicMaxPages() {
  * @param {boolean} enabled
  * @param {{ start: Date, end: Date }|null} viewRange
  */
-export function useDartPeriodicReports(enabled, viewRange) {
+export function useDartPeriodicReports(enabled, viewRange, lang = 'ko') {
+  const isEn = lang === 'en';
   const [rawEvents, setRawEvents] = useState([]);
   const [loading, setLoading] = useState(false);
   const [fetchError, setFetchError] = useState(null);
@@ -62,7 +63,9 @@ export function useDartPeriodicReports(enabled, viewRange) {
     );
     if (!keyPresent) {
       setRawEvents([]);
-      setFetchError('DART API 인증키가 없습니다. VITE_DART_CRTFC_KEY 를 .env 에 넣어 주세요.');
+      setFetchError(isEn
+        ? 'DART API key is missing. Set VITE_DART_CRTFC_KEY in the build environment.'
+        : 'DART API 인증키가 없습니다. VITE_DART_CRTFC_KEY 를 .env 에 넣어 주세요.');
       return;
     }
     if (!viewRange?.start || !viewRange?.end) {
@@ -93,7 +96,7 @@ export function useDartPeriodicReports(enabled, viewRange) {
             { shouldCache: (r) => !r?.error },
           );
           if (error) {
-            errors.push(`${spec.kindLabel}: ${error}`);
+            errors.push(`${isEn ? 'Earnings' : spec.kindLabel}: ${error}`);
             return [];
           }
           const rows = spec.filterRow ? items.filter(spec.filterRow) : items;
@@ -128,12 +131,14 @@ export function useDartPeriodicReports(enabled, viewRange) {
       if (errors.length === STREAMS.length) {
         setFetchError(errors.join(' · '));
       } else if (errors.length > 0) {
-        setFetchError(`일부 구간만 불러왔습니다. ${errors.join(' · ')}`);
+        setFetchError(isEn ? `Partially loaded: ${errors.join(' · ')}` : `일부 구간만 불러왔습니다. ${errors.join(' · ')}`);
       }
     } catch (e) {
       const msg = e?.message || String(e);
       if (msg.toLowerCase().includes('network') || msg.toLowerCase().includes('failed') || msg.toLowerCase().includes('cors')) {
-        setFetchError('CORS(배포): opendart 직접 호출이 막혔을 수 있습니다. VITE_DART_OPENDART_ORIGIN(프록시 URL)과 VITE_DART_CRTFC_KEY 를 확인하세요.');
+        setFetchError(isEn
+          ? 'CORS (deploy): direct Open DART calls may be blocked. Check VITE_DART_OPENDART_ORIGIN (proxy URL) and VITE_DART_CRTFC_KEY.'
+          : 'CORS(배포): opendart 직접 호출이 막혔을 수 있습니다. VITE_DART_OPENDART_ORIGIN(프록시 URL)과 VITE_DART_CRTFC_KEY 를 확인하세요.');
       } else {
         setFetchError(msg);
       }
@@ -141,7 +146,7 @@ export function useDartPeriodicReports(enabled, viewRange) {
     } finally {
       setLoading(false);
     }
-  }, [viewRange]);
+  }, [viewRange, isEn]);
 
   useEffect(() => {
     if (!enabled) {
