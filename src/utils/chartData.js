@@ -1,4 +1,5 @@
 import { KR_STOCKS } from '../data/krStocks';
+import { KR_STOCK_ENGLISH_LIST, KR_STOCK_ENGLISH_NAMES, getKrEnglishName } from '../data/krStockEnglishNames';
 import { SAMPLE_CANDLES } from '../data/sampleCandles';
 import { supabase } from '../lib/supabase';
 import { toCandle } from './priceAction';
@@ -19,14 +20,17 @@ const KR_MARKETS = ['KOSPI', 'KOSDAQ'];
 
 export function getStockMeta(code) {
   const clean = String(code || '').replace(/[^0-9]/g, '').slice(0, 6);
+  const englishName = getKrEnglishName(clean) || undefined;
   const featured = FEATURED_STOCKS.find((s) => s.code === clean);
-  if (featured) return { ...featured };
+  if (featured) return { ...featured, englishName };
   const found = KR_STOCKS.find((s) => s[0] === clean);
-  if (found) return { code: found[0], name: found[1], market: found[2] };
+  if (found) return { code: found[0], name: found[1], market: found[2], englishName };
   const sample = SAMPLE_CANDLES[clean];
   if (sample) return { code: clean, name: sample.name, market: '' };
   return { code: clean, name: clean, market: '' };
 }
+
+const EN_RANK = new Map(KR_STOCK_ENGLISH_LIST.map(([code], i) => [code, i]));
 
 /** 종목명·종목코드 검색 (결과 최대 limit개) */
 export function searchKrStocks(query, limit = 10) {
@@ -41,14 +45,22 @@ export function searchKrStocks(query, limit = 10) {
       if (code === q) score = 100;
       else if (code.startsWith(q)) score = 80;
     } else {
+      const en = (KR_STOCK_ENGLISH_NAMES[code] || '').toLowerCase();
       if (name === q) score = 100;
+      else if (en && en === lower) score = 95;
       else if (name.toLowerCase().startsWith(lower)) score = 75;
+      else if (en && en.startsWith(lower)) score = 70;
       else if (name.toLowerCase().includes(lower)) score = 55;
+      else if (en && en.includes(lower)) score = 50;
     }
     if (score >= 0) scored.push({ code, name, market, score });
   }
-  scored.sort((a, b) => (b.score - a.score) || a.name.localeCompare(b.name, 'ko'));
-  return scored.slice(0, limit).map(({ code, name, market }) => ({ code, name, market }));
+  // 점수가 같으면 영문 이름 목록 순서(대형주 먼저)를 따른다. 예: samsung → 삼성전자가 맨 위
+  const rank = (code) => (EN_RANK.has(code) ? EN_RANK.get(code) : Infinity);
+  scored.sort((a, b) => (b.score - a.score) || (rank(a.code) - rank(b.code)) || a.name.localeCompare(b.name, 'ko'));
+  return scored.slice(0, limit).map(({ code, name, market }) => ({
+    code, name, market, englishName: KR_STOCK_ENGLISH_NAMES[code] || undefined,
+  }));
 }
 
 const candleCache = new Map();

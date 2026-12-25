@@ -32,6 +32,7 @@ import PublicFooter from '../components/common/PublicFooter';
 import LangToggle from '../components/common/LangToggle';
 import { useLang } from '../i18n/langContext';
 import { withLang } from '../i18n/lang';
+import { getKrEnglishName } from '../data/krStockEnglishNames';
 import {
   ANALYSIS_BARS,
   BREAKOUT_VOLUME_MIN_RATIO,
@@ -307,7 +308,10 @@ function ChartToolPage() {
   /** 영어 모드에선 내장 영문 이름이 있는 종목(대표 코인·미국주식)을 영문으로 보여준다 */
   const stockLabel = useCallback((s) => {
     if (!s) return '';
-    if (lang === 'en' && s.englishName) return s.englishName;
+    if (lang === 'en') {
+      const en = s.englishName || (/^\d{6}$/.test(String(s.code || '')) ? getKrEnglishName(s.code) : '');
+      if (en) return en;
+    }
     return s.name || s.code || '';
   }, [lang]);
   const marketLabel = useCallback((market) => {
