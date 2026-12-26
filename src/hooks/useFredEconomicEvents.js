@@ -152,17 +152,18 @@ function buildFomcEvents(viewRange, lang = 'ko') {
 /**
  * Supabase fred_economic_releases → 캘린더 이벤트
  * 데이터 적재: Edge Function sync-fred-releases (FRED API)
+ * 비회원(anon)도 조회 가능 — RLS 정책 fred_economic_releases_select_anon
  * @param {boolean} enabled
  * @param {{ start: Date, end: Date }|null} viewRange
- * @param {string|null} userId — 비로그인 시 조회 안 함(RLS)
+ * @param {string} [lang='ko']
  */
-export function useFredEconomicEvents(enabled, viewRange, userId, lang = 'ko') {
+export function useFredEconomicEvents(enabled, viewRange, lang = 'ko') {
   const [rawRows, setRawRows] = useState([]);
   const [loading, setLoading] = useState(false);
   const [fetchError, setFetchError] = useState(null);
 
   const fetchRows = useCallback(async () => {
-    if (!userId || !viewRange?.start || !viewRange?.end) {
+    if (!viewRange?.start || !viewRange?.end) {
       setRawRows([]);
       setFetchError(null);
       return;
@@ -205,16 +206,16 @@ export function useFredEconomicEvents(enabled, viewRange, userId, lang = 'ko') {
     } finally {
       setLoading(false);
     }
-  }, [userId, viewRange]);
+  }, [viewRange]);
 
   useEffect(() => {
-    if (!enabled || !userId) {
+    if (!enabled) {
       setRawRows([]);
       setFetchError(null);
       return;
     }
     void fetchRows();
-  }, [enabled, userId, fetchRows]);
+  }, [enabled, fetchRows]);
 
   const events = useMemo(() => {
     if (!enabled) return [];
