@@ -40,6 +40,20 @@ RELEASE_GROUPS: list[dict] = [
     {"release_id": 54, "series": [{"series_id": "PCEPI", "title": "PCE (개인소비지출 물가)"}]},
 ]
 
+# FRED 에 아직 올라오지 않은 발표일의 보충 일정 (2026-12-26 각 기관 공식 페이지에서 확인)
+# FRED 가 해당 기간 일정을 내놓으면 FRED 쪽을 따른다.
+OFFICIAL_DATES: dict[int, list[str]] = {
+    # BLS: https://www.bls.gov/schedule/news_release/cpi.htm , ppi.htm , empsit.htm
+    10: ["2027-01-13", "2027-02-11", "2027-03-10"],
+    46: ["2027-01-14", "2027-02-12", "2027-03-12"],
+    50: ["2027-01-08", "2027-02-05", "2027-03-05"],
+    # BEA: https://www.bea.gov/news/schedule/next-year
+    53: ["2027-01-28", "2027-02-25", "2027-03-31"],
+    54: ["2027-01-28", "2027-02-25", "2027-03-31"],
+    # 연준 H.6: 매월 넷째 화요일 규칙으로 계산 https://www.federalreserve.gov/releases/h6/
+    21: ["2027-01-26", "2027-02-23", "2027-03-23"],
+}
+
 TRACKED_SERIES_IDS = [s["series_id"] for g in RELEASE_GROUPS for s in g["series"]]
 
 
@@ -79,6 +93,8 @@ def run(refill: bool = False, dry_run: bool = False) -> None:
     start = ymd_add_days(today_ymd(), -21)
     end = ymd_add_days(today_ymd(), 420)
     rows: list[dict] = []
+    stale: list[tuple[int, str]] = []
+    unconfirmed: set[tuple[str, str]] = set()
 
     print(f"[FRED] 발표일 조회 {start} ~ {end}")
     for g in RELEASE_GROUPS:
@@ -95,10 +111,21 @@ def run(refill: bool = False, dry_run: bool = False) -> None:
         dates = data.get("release_dates") or []
         print(f"  release {g['release_id']}: {len(dates)}일 {[d.get('date') for d in dates]}")
         time.sleep(0.12)
-        for rd in dates:
-            date_str = rd.get("date")
-            if not date_str:
+        fred_dates = sorted({d["date"] for d in dates if d.get("date")})
+        covered = fred_dates[-1] if fred_dates else ""
+        extra = []
+        for d in OFFICIAL_DATES.get(g["release_id"], []):
+            if d in fred_dates:
                 continue
+            if d > max(covered, today_ymd()):
+                extra.append(d)
+            elif d > today_ymd():
+                stale.append((g["release_id"], d))  # FRED 일정과 다름 → 발표일 변경
+            else:
+                unconfirmed.update((s["series_id"], d) for s in g["series"])
+        if extra:
+            print(f"    공식 일정 보충: {extra}")
+        for date_str in fred_dates + extra:
             for s in g["series"]:
                 rows.append({
                     "release_id": g["release_id"],
@@ -118,6 +145,15 @@ def run(refill: bool = False, dry_run: bool = False) -> None:
             ).execute()
         print(f"[업로드] 발표일 {len(rows)}행 upsert 완료")
 
+    for release_id, d in stale:
+        print(f"  변경된 일정 정리: release {release_id} {d}")
+        if not dry_run:
+            (
+                admin.table("fred_economic_releases").delete()
+                .eq("release_id", release_id).eq("release_date", d).is_("actual_value", "null")
+                .execute()
+            )
+
     today = today_ymd()
     query = (
         admin.table("fred_economic_releases")
@@ -131,6 +167,8 @@ def run(refill: bool = False, dry_run: bool = False) -> None:
 
     filled = 0
     for row in need_obs:
+        if (row["series_id"], str(row["release_date"])) in unconfirmed:
+            continue  # 예정일이 지났지만 FRED 에 발표 기록이 없음(연기 등)
         obs = fred_json(
             "/series/observations",
             {
