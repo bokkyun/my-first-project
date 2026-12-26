@@ -144,6 +144,33 @@ function ExternalFredEventDialog({ open, onClose, event }) {
     return new Date(event.starts_at).toLocaleString(loc);
   };
 
+  /** 금통위·휴장일·만기일: 수치가 없는 일정이라 설명과 출처만 표시 */
+  if (event._external === 'market') {
+    return (
+      <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth PaperProps={{ sx: { borderRadius: 3 } }}>
+        <DialogTitle sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, pb: 1 }}>
+          <Typography fontWeight={700} sx={{ flex: 1, minWidth: 0, pr: 1 }}>{row.title}</Typography>
+          <IconButton onClick={onClose} size="small" aria-label={t('닫기', 'Close')}><Close /></IconButton>
+        </DialogTitle>
+        <DialogContent dividers>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>{formatRange()}</Typography>
+          <Typography variant="body2" sx={{ mb: 2, lineHeight: 1.6 }}>{row.description}</Typography>
+          <Button
+            component="a"
+            href={row.source_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            endIcon={<OpenInNew />}
+            variant="outlined"
+            size="small"
+          >
+            {t(`${row.source_name} 공식 일정`, `${row.source_name} official schedule`)}
+          </Button>
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
   const isFredSource = !isBok && !row.source_url;
   const seriesUrl = isFredSource && row.series_id
     ? `https://fred.stlouisfed.org/series/${encodeURIComponent(row.series_id)}`

@@ -16,6 +16,7 @@ import { useDartIpoEvents } from '../hooks/useDartIpoEvents';
 import { useDartPeriodicReports } from '../hooks/useDartPeriodicReports';
 import { useUsEarnings } from '../hooks/useUsEarnings';
 import { useFredEconomicEvents } from '../hooks/useFredEconomicEvents';
+import { buildMarketEvents } from '../utils/marketEvents';
 import { useBokEconomicEvents } from '../hooks/useBokEconomicEvents';
 import { useSignalEvents } from '../hooks/useSignalEvents';
 import { useTodayHotSignalStocks } from '../hooks/useTodayHotSignalStocks';
@@ -56,6 +57,9 @@ const DEFAULT_SIDEBAR_FILTERS = {
   showUsEarnings: true,
   showFred: true,
   showBok: true,
+  showBokRate: true,
+  showMarketHolidays: true,
+  showExpiries: true,
   showBuySignals: true,
   showUsBuySignals: true,
   showCryptoBuySignals: true,
@@ -160,6 +164,9 @@ function CalendarPage() {
   const [showUsEarnings, setShowUsEarnings] = useState(() => readSidebarDefaultFilters().showUsEarnings);
   const [showFred, setShowFred] = useState(() => readSidebarDefaultFilters().showFred);
   const [showBok, setShowBok] = useState(() => readSidebarDefaultFilters().showBok);
+  const [showBokRate, setShowBokRate] = useState(() => readSidebarDefaultFilters().showBokRate);
+  const [showMarketHolidays, setShowMarketHolidays] = useState(() => readSidebarDefaultFilters().showMarketHolidays);
+  const [showExpiries, setShowExpiries] = useState(() => readSidebarDefaultFilters().showExpiries);
   const [showBuySignals, setShowBuySignals] = useState(() => readSidebarDefaultFilters().showBuySignals);
   const [showUsBuySignals, setShowUsBuySignals] = useState(() => readSidebarDefaultFilters().showUsBuySignals);
   const [showCryptoBuySignals, setShowCryptoBuySignals] = useState(() => readSidebarDefaultFilters().showCryptoBuySignals);
@@ -274,6 +281,12 @@ function CalendarPage() {
     refreshStockProfits,
   } = useStockDailyProfits(user?.id ?? null, viewRange, Boolean(user?.id) && calendarRangeReady);
 
+  /** 금통위·증시 휴장일·만기일 — 정적 일정이라 로그인 없이도 표시 */
+  const marketEvents = useMemo(() => {
+    const on = { rate: showBokRate, holiday: showMarketHolidays, expiry: showExpiries };
+    return buildMarketEvents(lang).filter((ev) => on[ev._marketKind]);
+  }, [lang, showBokRate, showMarketHolidays, showExpiries]);
+
   const calendarEvents = useMemo(() => {
     const list = [...events];
     if (user?.id) {
@@ -286,11 +299,12 @@ function CalendarPage() {
     if (showUsEarningsActive) list.push(...usEarningsList);
     if (showFredActive) list.push(...fredCalendarEvents);
     if (showBokActive) list.push(...bokCalendarEvents);
+    list.push(...marketEvents);
     if (showKrBuySignalsActive) list.push(...krSignalEvents);
     if (showUsBuySignals && calendarRangeReady) list.push(...usSignalEvents);
     if (showCryptoBuySignals && calendarRangeReady) list.push(...cryptoSignalEvents);
     return list;
-  }, [events, user?.id, expenseCalendarEvents, stockTradeCalendarEvents, aptSplyList, showAptSplyActive, ipoList, showIpoActive, dartPeriodicList, showKrEarnings, usEarningsList, showUsEarningsActive, showFredActive, fredCalendarEvents, showBokActive, bokCalendarEvents, showKrBuySignalsActive, krSignalEvents, showUsBuySignals, calendarRangeReady, usSignalEvents, showCryptoBuySignals, cryptoSignalEvents]);
+  }, [events, user?.id, expenseCalendarEvents, stockTradeCalendarEvents, aptSplyList, showAptSplyActive, ipoList, showIpoActive, dartPeriodicList, showKrEarnings, usEarningsList, showUsEarningsActive, showFredActive, fredCalendarEvents, showBokActive, bokCalendarEvents, marketEvents, showKrBuySignalsActive, krSignalEvents, showUsBuySignals, calendarRangeReady, usSignalEvents, showCryptoBuySignals, cryptoSignalEvents]);
 
   /** 표시 중인 뷰 구간에 속하는 일정만(월 뷰에서는 해당 월만, 전·익월 칸 제외) + 공모주·청약·실적은 날짜별 요약 */
   const calendarEventsForGrid = useMemo(() => {
@@ -418,6 +432,9 @@ function CalendarPage() {
     setShowUsEarnings(normalized.showUsEarnings);
     setShowFred(normalized.showFred);
     setShowBok(normalized.showBok);
+    setShowBokRate(normalized.showBokRate);
+    setShowMarketHolidays(normalized.showMarketHolidays);
+    setShowExpiries(normalized.showExpiries);
     setShowBuySignals(normalized.showBuySignals);
     setShowUsBuySignals(normalized.showUsBuySignals);
     setShowCryptoBuySignals(normalized.showCryptoBuySignals);
@@ -473,7 +490,7 @@ function CalendarPage() {
       setUsEarningsDetailOpen(true);
       return;
     }
-    if (ev._external === 'fred' || ev._external === 'bok') {
+    if (ev._external === 'fred' || ev._external === 'bok' || ev._external === 'market') {
       setSelectedFredEvent(ev);
       setFredDetailOpen(true);
       return;
@@ -724,6 +741,12 @@ function CalendarPage() {
           onShowFredChange={setShowFred}
           showBok={showBok}
           onShowBokChange={setShowBok}
+          showBokRate={showBokRate}
+          onShowBokRateChange={setShowBokRate}
+          showMarketHolidays={showMarketHolidays}
+          onShowMarketHolidaysChange={setShowMarketHolidays}
+          showExpiries={showExpiries}
+          onShowExpiriesChange={setShowExpiries}
           showBuySignals={showBuySignals}
           onShowBuySignalsChange={setShowBuySignals}
           showUsBuySignals={showUsBuySignals}

@@ -193,6 +193,7 @@ export default function MyEventSearchDialog({
                         {ev._external === 'ipo' ? ` · ${t('공모', 'IPO')}` : null}
                         {ev._external === 'dart-report' ? ` · ${t('공시', 'Filing')}` : null}
                         {ev._external === 'fred' || ev._external === 'bok' ? ` · ${t('거시', 'Macro')}` : null}
+                        {ev._external === 'market' ? ` · ${t('증시 일정', 'Market')}` : null}
                         {ev._external === 'signal' ? ` · ${t('시그널', 'Signal')}` : null}
                         {ev.creator_id && ev.creator_id !== userId ? (
                           ` · ${t('공유', 'Shared')}${ev.creatorNickname ? ` · ${ev.creatorNickname}` : ''}`

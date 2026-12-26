@@ -24,6 +24,9 @@ const DEFAULT_FILTER_SETTINGS = {
   showUsEarnings: true,
   showFred: true,
   showBok: true,
+  showBokRate: true,
+  showMarketHolidays: true,
+  showExpiries: true,
   showBuySignals: true,
   showUsBuySignals: true,
   showCryptoBuySignals: true,
@@ -83,7 +86,13 @@ function Sidebar({
   showFred = true,
   onShowFredChange,
   showBok = true,
+  showBokRate = true,
+  showMarketHolidays = true,
+  showExpiries = true,
   onShowBokChange,
+  onShowBokRateChange,
+  onShowMarketHolidaysChange,
+  onShowExpiriesChange,
   showBuySignals = true,
   onShowBuySignalsChange,
   showUsBuySignals = true,
@@ -246,6 +255,75 @@ function Sidebar({
                 <Typography variant="body2" fontWeight={600} sx={{ lineHeight: 1.28 }}>{t('미국 거시지표', 'US macro data')}</Typography>
                 <Typography variant="caption" color="text.secondary" display="block" sx={{ lineHeight: 1.12, mt: 0.1 }}>
                   {t('NFP·CPI·PCE·PPI·M2 등...', 'NFP·CPI·PCE·PPI·M2, etc.')}
+                </Typography>
+              </Box>
+            )}
+          />
+        </ListItem>
+      )}
+      {onShowBokRateChange && (
+        <ListItem disablePadding sx={{ mb: 0.25 }}>
+          <FormControlLabel
+            sx={{ alignItems: 'flex-start', m: 0 }}
+            control={(
+              <Checkbox
+                checked={showBokRate}
+                onChange={(e) => onShowBokRateChange(e.target.checked)}
+                size="small"
+                sx={{ py: 0.25, alignSelf: 'flex-start', mt: 0.125 }}
+              />
+            )}
+            label={(
+              <Box>
+                <Typography variant="body2" fontWeight={600} sx={{ lineHeight: 1.28 }}>{t('한국 기준금리', 'BOK rate decision')}</Typography>
+                <Typography variant="caption" color="text.secondary" display="block" sx={{ lineHeight: 1.12, mt: 0.1 }}>
+                  {t('한국은행 금통위', 'Bank of Korea meetings')}
+                </Typography>
+              </Box>
+            )}
+          />
+        </ListItem>
+      )}
+      {onShowMarketHolidaysChange && (
+        <ListItem disablePadding sx={{ mb: 0.25 }}>
+          <FormControlLabel
+            sx={{ alignItems: 'flex-start', m: 0 }}
+            control={(
+              <Checkbox
+                checked={showMarketHolidays}
+                onChange={(e) => onShowMarketHolidaysChange(e.target.checked)}
+                size="small"
+                sx={{ py: 0.25, alignSelf: 'flex-start', mt: 0.125 }}
+              />
+            )}
+            label={(
+              <Box>
+                <Typography variant="body2" fontWeight={600} sx={{ lineHeight: 1.28 }}>{t('증시 휴장일', 'Market holidays')}</Typography>
+                <Typography variant="caption" color="text.secondary" display="block" sx={{ lineHeight: 1.12, mt: 0.1 }}>
+                  {t('한국·미국, 조기 폐장 포함', 'KR·US, incl. early closes')}
+                </Typography>
+              </Box>
+            )}
+          />
+        </ListItem>
+      )}
+      {onShowExpiriesChange && (
+        <ListItem disablePadding sx={{ mb: 0.25 }}>
+          <FormControlLabel
+            sx={{ alignItems: 'flex-start', m: 0 }}
+            control={(
+              <Checkbox
+                checked={showExpiries}
+                onChange={(e) => onShowExpiriesChange(e.target.checked)}
+                size="small"
+                sx={{ py: 0.25, alignSelf: 'flex-start', mt: 0.125 }}
+              />
+            )}
+            label={(
+              <Box>
+                <Typography variant="body2" fontWeight={600} sx={{ lineHeight: 1.28 }}>{t('선물·옵션 만기일', 'Futures & options expiry')}</Typography>
+                <Typography variant="caption" color="text.secondary" display="block" sx={{ lineHeight: 1.12, mt: 0.1 }}>
+                  {t('한국·미국 월 만기', 'KR·US monthly')}
                 </Typography>
               </Box>
             )}
@@ -632,6 +710,24 @@ function Sidebar({
               <FormControlLabel
                 control={<Checkbox checked={settingsDraft.showBok} onChange={(e) => updateSettingsDraft('showBok', e.target.checked)} size="small" />}
                 label={<Typography variant="body2">{t('한국은행 경제통계', 'Bank of Korea stats')}</Typography>}
+              />
+            </ListItem>
+            <ListItem disablePadding>
+              <FormControlLabel
+                control={<Checkbox checked={settingsDraft.showBokRate !== false} onChange={(e) => updateSettingsDraft('showBokRate', e.target.checked)} size="small" />}
+                label={<Typography variant="body2">{t('한국 기준금리', 'BOK rate decision')}</Typography>}
+              />
+            </ListItem>
+            <ListItem disablePadding>
+              <FormControlLabel
+                control={<Checkbox checked={settingsDraft.showMarketHolidays !== false} onChange={(e) => updateSettingsDraft('showMarketHolidays', e.target.checked)} size="small" />}
+                label={<Typography variant="body2">{t('증시 휴장일', 'Market holidays')}</Typography>}
+              />
+            </ListItem>
+            <ListItem disablePadding>
+              <FormControlLabel
+                control={<Checkbox checked={settingsDraft.showExpiries !== false} onChange={(e) => updateSettingsDraft('showExpiries', e.target.checked)} size="small" />}
+                label={<Typography variant="body2">{t('선물·옵션 만기일', 'Futures & options expiry')}</Typography>}
               />
             </ListItem>
             <Divider sx={{ my: 1 }} />

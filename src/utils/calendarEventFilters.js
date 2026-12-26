@@ -28,6 +28,7 @@ export function eventPassesSidebarCalendarFilters(ev, {
     || ev._external === 'us-earnings'
     || ev._external === 'fred'
     || ev._external === 'bok'
+    || ev._external === 'market'
     || ev._external === 'signal';
   const isSummary = String(ev._external || '').startsWith('summary-');
 
