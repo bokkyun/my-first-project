@@ -7,6 +7,12 @@ on:
     # 월·목 11:00 UTC ≈ 한국 20:00 — 미국 지표 발표일 전후 갱신
     - cron: '0 11 * * 1,4'
   workflow_dispatch:
+    inputs:
+      mode:
+        description: '실행 방식'
+        type: choice
+        default: normal
+        options: [normal, dry-run, refill, refill-dry-run]
 
 concurrency:
   group: fred-sync-${{ github.ref }}
@@ -38,4 +44,11 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
-        run: python sync_fred_releases.py
+          MODE: ${{ inputs.mode }}
+        run: |
+          case "$MODE" in
+            dry-run) python sync_fred_releases.py --dry-run ;;
+            refill) python sync_fred_releases.py --refill ;;
+            refill-dry-run) python sync_fred_releases.py --refill --dry-run ;;
+            *) python sync_fred_releases.py ;;
+          esac

@@ -60,7 +60,8 @@ def fred_json(path: str, params: dict, api_key: str) -> dict:
     return r.json()
 
 
-def run() -> None:
+def run(refill: bool = False, dry_run: bool = False) -> None:
+    """refill: 이미 채워진 과거 발표 수치도 발표일 기준으로 다시 계산. dry_run: DB 에 쓰지 않고 출력만."""
     supabase_url = os.environ.get("SUPABASE_URL", "").strip()
     supabase_key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
     fred_key = os.environ.get("FRED_API_KEY", "").strip()
@@ -92,7 +93,7 @@ def run() -> None:
             fred_key,
         )
         dates = data.get("release_dates") or []
-        print(f"  release {g['release_id']}: {len(dates)}일")
+        print(f"  release {g['release_id']}: {len(dates)}일 {[d.get('date') for d in dates]}")
         time.sleep(0.12)
         for rd in dates:
             date_str = rd.get("date")
@@ -108,23 +109,25 @@ def run() -> None:
                     "updated_at": datetime.utcnow().isoformat(),
                 })
 
-    if rows:
+    if rows and not dry_run:
         chunk = 100
         for i in range(0, len(rows), chunk):
             batch = rows[i : i + chunk]
             admin.table("fred_economic_releases").upsert(
-                batch, on_conflict="release_id,series_id,release_date"
+                batch, on_conflict="release_id,series_id,release_date", ignore_duplicates=True
             ).execute()
         print(f"[업로드] 발표일 {len(rows)}행 upsert 완료")
 
     today = today_ymd()
-    need_obs = (
+    query = (
         admin.table("fred_economic_releases")
-        .select("id, series_id, release_date")
+        .select("id, series_id, release_date, actual_value, previous_value, observation_date")
+        .in_("series_id", TRACKED_SERIES_IDS)
         .lt("release_date", today)
-        .is_("actual_value", "null")
-        .execute()
-    ).data or []
+    )
+    if not refill:
+        query = query.is_("actual_value", "null")
+    need_obs = query.order("release_date").execute().data or []
 
     filled = 0
     for row in need_obs:
@@ -134,6 +137,9 @@ def run() -> None:
                 "series_id": row["series_id"],
                 "observation_start": ymd_add_days(str(row["release_date"]), -420),
                 "observation_end": today,
+                # 발표일 당시에 공개된 값(vintage)만 조회 — 늦게 채워도 최신값이 섞이지 않는다
+                "realtime_start": str(row["release_date"]),
+                "realtime_end": str(row["release_date"]),
                 "sort_order": "desc",
                 "limit": 2,
             },
@@ -145,6 +151,13 @@ def run() -> None:
             continue
         latest, *rest = valid
         prev = rest[0] if rest else None
+        before = (row["actual_value"], row["previous_value"], row["observation_date"])
+        after = (latest["value"], prev["value"] if prev else None, latest["date"])
+        if before == after:
+            continue
+        print(f"  {row['release_date']} {row['series_id']}: {before} -> {after}")
+        if dry_run:
+            continue
         admin.table("fred_economic_releases").update({
             "actual_value": latest["value"],
             "previous_value": prev["value"] if prev else None,
@@ -166,4 +179,4 @@ def run() -> None:
 
 
 if __name__ == "__main__":
-    run()
+    run(refill="--refill" in sys.argv, dry_run="--dry-run" in sys.argv)
