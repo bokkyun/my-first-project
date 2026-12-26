@@ -7,7 +7,7 @@ import {
   formatVolumeRatio,
   normalizeCurrency,
 } from '../../utils/priceAction';
-import { boxesOverlap, pickColumnRight, stackLabels } from '../../utils/chartLabels';
+import { boxesOverlap, pickClearSpot, pickColumnRight, stackLabels } from '../../utils/chartLabels';
 import { useLang } from '../../i18n/langContext';
 
 /**
@@ -42,7 +42,7 @@ const COLORS = {
   fvgBear: '#94a3b8',
   fvgBearFill: 'rgba(148, 163, 184, 0.08)',
   fvgOverlap: '#fde047',
-  fvgOverlapFill: 'rgba(253, 224, 71, 0.17)',
+  fvgOverlapFill: 'rgba(253, 224, 71, 0.12)',
   fib: {
     0: '#94a3b8',
     0.786: '#22d3ee',
@@ -505,7 +505,7 @@ function CandleChart({
           ctx.fillRect(left, top, width, h);
           ctx.strokeStyle = isOverlap ? COLORS.fvgOverlap : isBull ? COLORS.fvgBull : COLORS.fvgBear;
           ctx.globalAlpha = isOverlap ? 0.95 : isBull ? 0.8 : 0.65;
-          ctx.lineWidth = isOverlap ? 1.6 : 1;
+          ctx.lineWidth = 1;
           if (!isBull && !isOverlap) ctx.setLineDash([4, 3]);
           ctx.strokeRect(Math.round(left) + 0.5, Math.round(top) + 0.5, width, h);
           ctx.restore();
@@ -1003,8 +1003,10 @@ function CandleChart({
       }
     }
 
-    // ── FVG 라벨: 기존 이름표(BOS·매수가·손절가·피보나치·신호)와 겹치지 않는 자리에 그린다 ──
+    // ── FVG 라벨: 봉과 기존 이름표를 가리지 않는 빈자리에 두고, 가는 선으로 구간 박스와 잇는다 ──
     if (showAuto && analysis && Array.isArray(analysis.fvgs)) {
+      const fvgFont = `700 9.5px ${FONT_FAMILY}`;
+      const fvgBars = candles.map((k, i) => ({ x: xAt(i), top: yAt(k.high), bottom: yAt(k.low), weight: i >= count - 20 ? 60 : 25 }));
       for (const f of analysis.fvgs) {
         const xa = clamp(xAt(clamp(f.createdAtIndex, 0, count - 1)), plotLeft, plotRight);
         const xb = clamp(xAt(clamp(f.endIndex, 0, count - 1)), plotLeft, plotRight);
@@ -1015,13 +1017,46 @@ function CandleChart({
         if (bottomY < priceTop - 4 || topY > priceBottom + 4) continue;
         const isOverlap = Boolean(f.overlapsEntry);
         const isBull = f.direction === 'bullish';
-        const text = `FVG${isBull ? '' : '↓'} ${fp(f.low)}~${fp(f.high)}${isOverlap ? t(' · 겹침', ' · overlap') : ''}`;
-        const bg = isOverlap ? COLORS.fvgOverlap : isBull ? 'rgba(190, 24, 93, 0.92)' : 'rgba(71, 85, 105, 0.92)';
-        const fg = isOverlap ? '#422006' : '#fff';
-        // 갭 박스 안쪽 왼편(생성 봉 부근)에 둔다 — 박스 안은 비어 있는 가격 공백이라 캔들을 덜 가린다
-        const labelX = Math.min(xa + 2, Math.max(plotLeft + 2, xb - 4));
-        const labelY = clamp((topY + bottomY) / 2, plotTop + 9, priceBottom - 9);
-        drawPillClear(labelX, labelY, text, bg, fg, 'left', `800 9.5px ${FONT_FAMILY}`);
+        // 겹침 구간은 금색으로 구분하므로 글자는 가격만 짧게 적는다 (뜻은 범례·요약에 있음)
+        const text = `FVG${isBull ? '' : '↓'} ${fp(f.low)}~${fp(f.high)}`;
+        const color = isOverlap ? COLORS.fvgOverlap : isBull ? COLORS.fvgBull : COLORS.fvgBear;
+        const anchorX = (xa + xb) / 2;
+        const anchorY = clamp((topY + bottomY) / 2, priceTop, priceBottom);
+        ctx.font = fvgFont;
+        const w = ctx.measureText(text).width + 12;
+        const h = 16;
+        const spot = pickClearSpot({
+          w,
+          h,
+          anchorX,
+          anchorY,
+          bounds: { left: plotLeft + 3, right: plotRight - 3, top: priceTop + 2, bottom: priceBottom - 2 },
+          barHalf: Math.max(0.5, barW * 0.31),
+          bars: fvgBars,
+          blocked: pillBoxes,
+        });
+        const lineX = clamp(anchorX, spot.left + 4, spot.left + w - 4);
+        const lineY = spot.top > bottomY ? spot.top : spot.top + h < topY ? spot.top + h : null;
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1;
+        if (lineY != null) {
+          ctx.globalAlpha = 0.45;
+          ctx.beginPath();
+          ctx.moveTo(lineX, lineY);
+          ctx.lineTo(anchorX, spot.top > bottomY ? bottomY : topY);
+          ctx.stroke();
+        }
+        ctx.restore();
+        const box = drawPill(spot.left, spot.top + h / 2, text, 'rgba(11, 18, 32, 0.8)', color, 'left', fvgFont);
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.globalAlpha = 0.6;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(box.left + 0.5, box.top + 0.5, box.w - 1, box.h - 1, 4);
+        ctx.stroke();
+        ctx.restore();
       }
     }
 

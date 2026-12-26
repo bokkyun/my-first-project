@@ -72,3 +72,47 @@ export function pickColumnRight(labels, { minLeft, maxRight, anchorX, height, ba
   }
   return best ? best.right : Math.min(maxRight, minLeft + colW);
 }
+
+/**
+ * 이름표 하나를 anchor 가까이에 두되, 봉과 이미 놓인 상자를 가리지 않는 빈자리를 고른다.
+ * bounds: { left, right, top, bottom }, bars: [{ x, top, bottom, weight }], blocked: 이미 놓인 상자
+ * → { left, top }
+ */
+export function pickClearSpot({ w, h, anchorX, anchorY, bounds, barHalf, bars, blocked = [] }) {
+  let best = null;
+  const maxLeft = Math.max(bounds.left, bounds.right - w);
+  const maxTop = Math.max(bounds.top, bounds.bottom - h);
+  // 가까운 자리부터 살펴야 먼 자리를 일찍 건너뛸 수 있다
+  const near = (from, to, target) => {
+    const list = [];
+    for (let v = from; v <= to; v += 6) list.push(v);
+    return list.sort((a, b) => Math.abs(a - target) - Math.abs(b - target));
+  };
+  const lefts = near(bounds.left, maxLeft, anchorX - w / 2);
+  for (const top of near(bounds.top, maxTop, anchorY - h / 2)) {
+    for (const left of lefts) {
+      const box = { left, top, w, h };
+      const dx = Math.max(left - anchorX, 0, anchorX - (left + w));
+      const dy = Math.max(top - anchorY, 0, anchorY - (top + h));
+      let cost = Math.hypot(dx, dy) * 0.25;
+      if (best && cost >= best.cost) continue;
+      for (const b of blocked) if (boxesOverlap(box, b, 3)) cost += 1000;
+      for (const b of bars) {
+        if (b.x + barHalf > left - 2 && b.x - barHalf < left + w + 2 && b.bottom > top - 2 && b.top < top + h + 2) {
+          cost += b.weight;
+        }
+      }
+      // 이름표와 구간을 잇는 선이 봉을 가로지르는 자리도 피한다
+      const fromY = top > anchorY ? anchorY : top + h;
+      const toY = top > anchorY ? top : anchorY;
+      const linkX = Math.min(Math.max(anchorX, left + 4), left + w - 4);
+      if (toY > fromY) {
+        for (const b of bars) {
+          if (b.x > Math.min(linkX, anchorX) - 4 && b.x < Math.max(linkX, anchorX) + 4 && b.bottom > fromY && b.top < toY) cost += 8;
+        }
+      }
+      if (!best || cost < best.cost) best = { left, top, cost };
+    }
+  }
+  return best ? { left: best.left, top: best.top } : { left: bounds.left, top: bounds.top };
+}
