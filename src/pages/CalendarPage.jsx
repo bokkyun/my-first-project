@@ -239,7 +239,7 @@ function CalendarPage() {
     loading: fredLoading,
     error: fredError,
     syncFromFred,
-  } = useFredEconomicEvents(showFredActive, viewRange, user?.id ?? null, lang);
+  } = useFredEconomicEvents(showFredActive, viewRange, lang);
   const {
     events: bokCalendarEvents,
     loading: bokLoading,
