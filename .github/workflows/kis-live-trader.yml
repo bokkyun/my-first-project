@@ -13,10 +13,12 @@ on:
           - dry_run
           - live
   schedule:
-    - cron: '15 1 * * 1-5'
+    - cron: '45 0 * * 1-5'
+    - cron: '45 1 * * 1-5'
+    - cron: '45 2 * * 1-5'
     - cron: '45 3 * * 1-5'
-    - cron: '55 5 * * 1-5'
-
+    - cron: '45 4 * * 1-5'
+    - cron: '45 5 * * 1-5'
 concurrency:
   group: kis-live-trader
   cancel-in-progress: false
