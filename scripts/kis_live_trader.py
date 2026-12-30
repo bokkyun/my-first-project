@@ -21,6 +21,9 @@ ORDER_AMOUNT_KRW(기본 200,000원)만큼 시장가 매수하고,
   · live 라도 LIVE_TRADING_ENABLED != "true" 이면 코드 레벨에서 차단
   · KRX 휴장일(주말·공휴일·12/31) 및 정규장 주문시간(09:00~15:20 KST) 밖이면 주문 없음
   · 이미 보유 중 / 당일 이미 주문한 종목은 중복 매수 금지
+  · 기존 보유 보호 종목(EXCLUDE_SELL_CODES, 기본 "394420,424980")은 손절·익절·
+    트레일링·시간청산 평가를 모두 건너뛰고, _place_order() 에서도 매도 주문 API 를
+    호출하지 않는다(이중 안전장치)
   · 하루 최대 MAX_DAILY_BUYS(5)종목, 종목당 ORDER_AMOUNT_KRW(200,000원)
   · 1주 가격이 MAX_PRICE_PER_SHARE(300,000원) 초과 시 스킵
   · 계좌번호·토큰·앱키·시크릿은 로그/텔레그램에 절대 출력하지 않는다(마스킹)
@@ -60,6 +63,9 @@ MARKETS = ["KOSPI", "KOSDAQ"]
 ORDER_WINDOW_START = dtime(9, 0, 0)
 ORDER_WINDOW_END = dtime(15, 20, 0)  # 시장가 주문 가능 시간(정규장) 안쪽
 
+# 기존 보유 보호(매도 제외) 기본값 — 리센스메디컬, 마이크로투나노
+DEFAULT_EXCLUDE_SELL_CODES = ("394420", "424980")
+
 _SECRET_ENV_NAMES = (
     "KIS_APP_KEY",
     "KIS_APP_SECRET",
@@ -98,6 +104,16 @@ def _env_float(env, name: str, default: float) -> float:
         return default
 
 
+def _parse_code_list(raw) -> tuple[str, ...]:
+    """'394420, 424980' → ('394420', '424980') (순서 유지·중복 제거)."""
+    out: list[str] = []
+    for part in re.split(r"[,;\s]+", str(raw or "")):
+        code = part.strip()
+        if code and code not in out:
+            out.append(code)
+    return tuple(out)
+
+
 @dataclass
 class Config:
     order_amount_krw: int = 200_000
@@ -111,12 +127,20 @@ class Config:
     exclude_etf: bool = True
     live_trading_enabled: bool = False
     signal_date: str | None = None  # YYYY-MM-DD override (기본: 오늘 KST)
+    exclude_sell_codes: tuple[str, ...] = DEFAULT_EXCLUDE_SELL_CODES  # 기존 보유 보호(매도 제외)
+
+    def is_sell_protected(self, code: str) -> bool:
+        """기존 보유 보호 잠금 종목인지 여부(매도 평가·주문 모두 제외)."""
+        return str(code or "").strip() in {str(c) for c in (self.exclude_sell_codes or ())}
 
     @classmethod
     def from_env(cls, env=None) -> "Config":
         e = os.environ if env is None else env
         # LIVE_TRADING_ENABLED 는 오직 소문자 "true" 일 때만 켜진다(명시적 동의).
         live = str(e.get("LIVE_TRADING_ENABLED", "")).strip() == "true"
+        raw_exclude = e.get("EXCLUDE_SELL_CODES")
+        exclude_sell_codes = (_parse_code_list(raw_exclude)
+                              if str(raw_exclude or "").strip() else DEFAULT_EXCLUDE_SELL_CODES)
         return cls(
             order_amount_krw=_env_int(e, "ORDER_AMOUNT_KRW", 200_000),
             max_price_per_share=_env_int(e, "MAX_PRICE_PER_SHARE", 300_000),
@@ -129,6 +153,7 @@ class Config:
             exclude_etf=_env_bool(e.get("EXCLUDE_ETF"), True),
             live_trading_enabled=live,
             signal_date=(str(e.get("SIGNAL_DATE") or "").strip() or None),
+            exclude_sell_codes=exclude_sell_codes,
         )
 
 
@@ -1025,6 +1050,11 @@ class Trader:
             print(f"[알림] 발송 오류(무시): {type(e).__name__}")
 
     def _place_order(self, side: str, code: str, qty: int) -> dict:
+        # 이중 안전장치: 기존 보유 보호 잠금 종목은 매도 주문 API 자체를 호출하지 않는다.
+        if side == "sell" and self.cfg.is_sell_protected(code):
+            raise PermissionError(
+                f"매도 차단(기존 보유 보호): {code} — 보호 잠금 종목이므로 주문 API 미호출"
+            )
         # 코드 레벨 최종 방어: live + LIVE_TRADING_ENABLED=="true" + 게이트 통과 때만 주문 API 호출
         if not self.cfg.live_trading_enabled or not self._orders_permitted:
             raise PermissionError("주문 차단: live 모드가 아니거나 LIVE_TRADING_ENABLED != 'true' (주문 API 미호출)")
@@ -1143,7 +1173,14 @@ class Trader:
         # 청산 예정
         lines += ["", "■ 청산 예정 (보유 종목)"]
         exit_any = False
+        protected_any = False
         for h in bal["holdings"]:
+            if self.cfg.is_sell_protected(h["code"]):
+                protected_any = True
+                lines.append(
+                    f"  · 제외(기존 보유 보호) {h['name']}({h['code']}) {h['qty']:,}주 — 평균 {won(h['avg_price'])} 현재 {won(h['cur_price'])} ({pct(h['pnl_pct'])}) · 손절·익절·트레일링·시간청산 모두 건너뜀"
+                )
+                continue
             ctx = self._position_context(h, today, orders)
             ex = evaluate_exit(h["avg_price"], h["cur_price"], ctx["peak"], ctx["hold_days"], self.cfg)
             if ex:
@@ -1152,7 +1189,7 @@ class Trader:
                 lines.append(
                     f"  · 매도 예정 {h['name']}({h['code']}) {qty}주 — {ex['reason']} · 평균 {won(h['avg_price'])} 현재 {won(h['cur_price'])} ({pct(h['pnl_pct'])}) · 고점 {won(ctx['peak'])} · 보유 {ctx['hold_days']}거래일"
                 )
-        if not exit_any:
+        if not exit_any and not protected_any:
             lines.append("  없음")
 
         # 매수 후보
@@ -1251,7 +1288,14 @@ class Trader:
             # ── 1) 청산 (손절·익절·트레일링·시간청산) ──
             lines += ["", "■ 청산"]
             did_sell = False
+            protected_any = False
             for h in holdings:
+                if self.cfg.is_sell_protected(h["code"]):
+                    protected_any = True
+                    lines.append(
+                        f"  · 제외(기존 보유 보호) {h['name']}({h['code']}) {h['qty']:,}주 — 손절·익절·트레일링·시간청산 모두 건너뜀 · 매도 주문 없음"
+                    )
+                    continue
                 if not h.get("avg_price"):
                     continue
                 ctx = self._position_context(h, today, orders or [])
@@ -1271,8 +1315,10 @@ class Trader:
                 self.notify("🤖 [KIS 실전매매] " + line.strip())
                 did_sell = True
                 self.sleep_fn(0.5)
-            if not did_sell:
+            if not did_sell and not protected_any:
                 lines.append("  없음")
+            elif not did_sell:
+                lines.append("  · 매도 주문 없음")
 
             # ── 2) 신규 매수 ──
             lines += ["", "■ 신규 매수"]
@@ -1407,7 +1453,8 @@ def main(argv: list[str] | None = None) -> int:
     now_fn = lambda: datetime.now(KST)
 
     print(f"[시작] mode={mode} · LIVE_TRADING_ENABLED={'true' if cfg.live_trading_enabled else 'false(주문 차단)'} · "
-          f"종목당 {cfg.order_amount_krw:,}원 · 하루 {cfg.max_daily_buys}종목 · 신호 {cfg.min_signals}건↑ · ETF제외={cfg.exclude_etf}")
+          f"종목당 {cfg.order_amount_krw:,}원 · 하루 {cfg.max_daily_buys}종목 · 신호 {cfg.min_signals}건↑ · ETF제외={cfg.exclude_etf} · "
+          f"매도제외(기존 보유 보호)={','.join(cfg.exclude_sell_codes) or '없음'}")
 
     # live 인데 플래그가 꺼져 있으면 KIS 호출조차 하지 않고 차단
     if mode == "live" and not cfg.live_trading_enabled:

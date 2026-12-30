@@ -175,6 +175,36 @@ class TestParsingAndConfig(unittest.TestCase):
         self.assertEqual((cfg2.order_amount_krw, cfg2.max_daily_buys, cfg2.min_signals), (150_000, 3, 4))
         self.assertFalse(cfg2.exclude_etf)
 
+    def test_config_exclude_sell_codes(self):
+        # 기본값: 기존 보유 2종목(리센스메디컬, 마이크로투나노) 매도 보호
+        cfg = kt.Config.from_env({})
+        self.assertEqual(cfg.exclude_sell_codes, ("394420", "424980"))
+        self.assertTrue(cfg.is_sell_protected("394420"))
+        self.assertTrue(cfg.is_sell_protected("424980"))
+        self.assertFalse(cfg.is_sell_protected("005930"))
+        self.assertEqual(kt.Config().exclude_sell_codes, ("394420", "424980"))
+        # 빈 값이면 기본 보호값 유지(보호가 꺼지지 않음)
+        self.assertEqual(kt.Config.from_env({"EXCLUDE_SELL_CODES": "  "}).exclude_sell_codes, ("394420", "424980"))
+        # 환경변수 override: 공백·중복 정리
+        cfg2 = kt.Config.from_env({"EXCLUDE_SELL_CODES": " 005930 , 394420,005930 "})
+        self.assertEqual(cfg2.exclude_sell_codes, ("005930", "394420"))
+        self.assertTrue(cfg2.is_sell_protected("394420"))
+        self.assertFalse(cfg2.is_sell_protected("424980"))
+
+
+# 기존 보유 2종목 (2026-12-30 check_balance 실측: 리센스메디컬 -62.95%, 마이크로투나노 -68.88%)
+PROTECTED_HOLDINGS = [
+    {
+        "code": "394420", "name": "리센스메디컬", "qty": 1, "ord_psbl_qty": 1,
+        "avg_price": 11_000.0, "cur_price": 4_075, "evlu_amt": 4_075,
+        "evlu_pfls_amt": -6_925, "pnl_pct": -0.6295,
+    },
+    {
+        "code": "424980", "name": "마이크로투나노", "qty": 3, "ord_psbl_qty": 3,
+        "avg_price": 20_250.0, "cur_price": 6_300, "evlu_amt": 18_900,
+        "evlu_pfls_amt": -41_850, "pnl_pct": -0.6888,
+    },
+]
 
 class TestCalendar(unittest.TestCase):
     def test_krx_trading_day(self):
@@ -336,6 +366,46 @@ class TestTraderDryRun(unittest.TestCase):
         self.assertIn("최대 300,000원", text)
         self.assertIn("베타", text)
 
+    def test_dry_run_protected_holdings_are_excluded_from_exit(self):
+        # 두 종목 모두 -8% 손절 기준을 크게 밑돌아 보호 없이는 매도 예정이 된다.
+        cfg = kt.Config()
+        for h in PROTECTED_HOLDINGS:
+            ex = kt.evaluate_exit(h["avg_price"], h["cur_price"], h["cur_price"], 0, cfg)
+            self.assertEqual(ex["reason_code"], "stop", h["code"])
+        other = {
+            "code": "005930", "name": "삼성전자", "qty": 5, "ord_psbl_qty": 5,
+            "avg_price": 70_000, "cur_price": 64_000, "evlu_amt": 320_000,
+            "evlu_pfls_amt": -30_000, "pnl_pct": -0.086,
+        }
+        api = FakeApi(balance={"holdings": PROTECTED_HOLDINGS + [other], "summary": default_summary()},
+                      prices={"111111": 10_000})
+        rows = make_rows([
+            ("394420", "리센스메디컬", 7), ("424980", "마이크로투나노", 6), ("111111", "알파", 5),
+        ])
+        trader, notes = self._trader(api, rows=rows)
+        self.assertEqual(trader.run_dry_run(), 0)
+        self.assertEqual(api.order_calls, [])
+        text = "\n".join(notes)
+        # 보호 종목은 매도 예정이 아니라 제외(기존 보유 보호)로 표시
+        exit_section = text.split("■ 청산 예정")[1].split("■ 당일 신호")[0]
+        exit_lines = [ln for ln in exit_section.splitlines() if ln.strip()]
+        protected_lines = [ln for ln in exit_lines if "제외(기존 보유 보호)" in ln]
+        self.assertEqual(len(protected_lines), 2)
+        self.assertTrue(any("리센스메디컬(394420)" in ln for ln in protected_lines))
+        self.assertTrue(any("마이크로투나노(424980)" in ln for ln in protected_lines))
+        self.assertNotIn("매도 예정 리센스메디컬", text)
+        self.assertNotIn("매도 예정 마이크로투나노", text)
+        # 보호되지 않은 종목은 여전히 매도 예정으로 잡힌다
+        self.assertIn("매도 예정 삼성전자(005930)", text)
+        self.assertIn("손절(-8%)", text)
+        # 보호 종목은 신규 매수에서도 여전히 '이미 보유 중'으로 제외
+        buy_section = text.split("■ 매수 예정")[1]
+        self.assertNotIn("매수 예정 리센스메디컬", buy_section)
+        self.assertNotIn("매수 예정 마이크로투나노", buy_section)
+        self.assertIn("제외 리센스메디컬(394420) — 이미 보유 중", text)
+        self.assertIn("제외 마이크로투나노(424980) — 이미 보유 중", text)
+        self.assertEqual(api.price_calls, ["111111"])
+
     def test_dry_run_orders_error_is_handled(self):
         api = FakeApi(orders_error=kt.KISApiError("KIS 오류: [X] 실패", msg_cd="X", msg1="실패"))
         trader, notes = self._trader(api, rows=make_rows([("111111", "알파", 5)]))
@@ -441,6 +511,89 @@ class TestTraderLive(unittest.TestCase):
         self.assertEqual(len(bought), 4)  # 5 - 당일 매수 1종목 = 4슬롯
         self.assertEqual(bought, ["111111", "222222", "333333", "444444"])
         self.assertNotIn("555555", api.price_calls)
+
+    def test_live_protected_holdings_never_sold_even_at_loss(self):
+        # 보호 종목 2개 + 일반 보유 1개(-8.6%) → 일반 종목만 매도, 보호 종목은 매도 주문 0건
+        other = {
+            "code": "005930", "name": "삼성전자", "qty": 5, "ord_psbl_qty": 5,
+            "avg_price": 70_000, "cur_price": 64_000, "evlu_amt": 320_000,
+            "evlu_pfls_amt": -30_000, "pnl_pct": -0.086,
+        }
+        hp = dict(PROTECTED_HOLDINGS[0], cur_price=4_075)
+        api = FakeApi(balance={"holdings": [hp, PROTECTED_HOLDINGS[1], other], "summary": default_summary()})
+        trader, notes = self._trader(api)
+        self.assertEqual(trader.run_live(), 0)
+        sells = [c["code"] for c in api.order_calls if c["side"] == "sell"]
+        self.assertEqual(sells, ["005930"])
+        self.assertNotIn("394420", [c["code"] for c in api.order_calls])
+        self.assertNotIn("424980", [c["code"] for c in api.order_calls])
+        text = "\n".join(notes)
+        self.assertIn("제외(기존 보유 보호) 리센스메디컬(394420)", text)
+        self.assertIn("제외(기존 보유 보호) 마이크로투나노(424980)", text)
+        self.assertNotIn("매도주문 리센스메디컬", text)
+        self.assertNotIn("매도주문 마이크로투나노", text)
+
+    def test_live_protected_holdings_skip_all_exit_rules(self):
+        # 손절·익절·트레일링·시간청산 각각의 조건을 만족시켜도 보호 종목은 매도하지 않는다.
+        old_entry = "20261215"  # 2026-12-30 기준 10거래일 경과
+        orders = [
+            {"ord_dt": old_entry, "code": "394420", "side": "02", "ord_qty": 1, "canceled": False},
+            {"ord_dt": old_entry, "code": "424980", "side": "02", "ord_qty": 3, "canceled": False},
+        ]
+        cases = [
+            # (설명, 기준가, 고가, 현재가) — 보호 없이 evaluate_exit 하면 청산 사유가 나와야 한다
+            ("stop", 11_000, 11_000, 4_075, "stop"),
+            ("tp", 11_000, 11_000, 13_000, "tp"),
+            ("trail", 11_000, 15_000, 12_500, "trail"),
+            ("time", 11_000, 11_000, 11_000, "time"),
+        ]
+        cfg = kt.Config(live_trading_enabled=True)
+        for label, avg, high, cur, want in cases:
+            # 조건이 실제로 해당 청산 규칙을 발동시키는지 먼저 확인
+            ex = kt.evaluate_exit(avg, cur, high, 10, cfg)
+            self.assertIsNotNone(ex, label)
+            self.assertEqual(ex["reason_code"], want, label)
+            holdings = [
+                {"code": "394420", "name": "리센스메디컬", "qty": 1, "ord_psbl_qty": 1,
+                 "avg_price": float(avg), "cur_price": cur, "evlu_amt": cur,
+                 "evlu_pfls_amt": cur - avg, "pnl_pct": cur / avg - 1.0},
+                {"code": "424980", "name": "마이크로투나노", "qty": 3, "ord_psbl_qty": 3,
+                 "avg_price": float(avg), "cur_price": cur, "evlu_amt": cur * 3,
+                 "evlu_pfls_amt": (cur - avg) * 3, "pnl_pct": cur / avg - 1.0},
+            ]
+            bars = {
+                "394420": [{"date": "20261216", "high": high, "low": cur, "close": cur, "open": cur}],
+                "424980": [{"date": "20261216", "high": high, "low": cur, "close": cur, "open": cur}],
+            }
+            api = FakeApi(balance={"holdings": holdings, "summary": default_summary()},
+                          orders=orders, bars=bars)
+            trader, notes = self._trader(api, cfg=cfg)
+            self.assertEqual(trader.run_live(), 0, label)
+            self.assertEqual(api.order_calls, [], f"{label} 케이스에서 보호 종목 매도 주문이 나가면 안 됨")
+            text = "\n".join(notes)
+            self.assertNotIn("매도주문", text, label)
+            self.assertEqual(text.count("제외(기존 보유 보호)"), 2, label)
+
+    def test_live_place_order_guard_blocks_sell_for_protected_codes(self):
+        api = FakeApi()
+        cfg = kt.Config(live_trading_enabled=True)
+        trader, _ = self._trader(api, cfg=cfg)
+        trader._orders_permitted = True  # live 게이트를 통과한 상태로 가정
+        for code in ("394420", "424980"):
+            with self.assertRaises(PermissionError):
+                trader._place_order("sell", code, 1)
+        self.assertEqual(api.order_calls, [])  # 주문 API 절대 미호출
+        # 보호 종목이 아닌 일반 종목 매도와 보호 종목 매수는 이 잠금의 대상이 아니다
+        trader._place_order("sell", "005930", 1)
+        self.assertEqual(len(api.order_calls), 1)
+        self.assertEqual((api.order_calls[0]["code"], api.order_calls[0]["side"]), ("005930", "sell"))
+        # 환경변수로 보호 목록을 바꿀 때도 동일하게 차단
+        cfg2 = kt.Config(live_trading_enabled=True, exclude_sell_codes=("111111",))
+        trader2, _ = self._trader(api, cfg=cfg2)
+        trader2._orders_permitted = True
+        with self.assertRaises(PermissionError):
+            trader2._place_order("sell", "111111", 1)
+        self.assertEqual(len(api.order_calls), 1)
 
     def test_live_exit_sell_stop_loss(self):
         holdings = [{
